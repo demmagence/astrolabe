@@ -341,7 +341,16 @@ export function listApprovals(status?: ApprovalStatus): ApprovalQueueRecord[] {
   return rows.map(mapApproval)
 }
 
+export function isReadOnly() {
+  return !!getDatabase().prepare("SELECT 1 FROM approval_settings WHERE mode='read_only'").get()
+}
+
+export function requireWritable() {
+  if (isReadOnly()) throw new Error('Mode baca saja aktif.')
+}
+
 export function enqueueApproval(input: EnqueueApprovalInput): ApprovalQueueRecord {
+  requireWritable()
   const db = getDatabase()
   const id = `APR-${randomUUID().slice(0, 8).toUpperCase()}`
   db.prepare(`
@@ -349,24 +358,6 @@ export function enqueueApproval(input: EnqueueApprovalInput): ApprovalQueueRecor
     VALUES (?, ?, ?, ?, ?, ?, 'pending_approval')
   `).run(id, input.taskId, input.title, input.actionType, JSON.stringify(input.payload), input.summary)
 
-  const row = db.prepare('SELECT * FROM approval_queue WHERE id = ?').get(id) as RawApprovalRow
-  return mapApproval(row)
-}
-
-export function resolveApproval(
-  id: string,
-  decision: Exclude<ApprovalStatus, 'pending_approval'>,
-  revisionNote?: string | null
-): ApprovalQueueRecord | null {
-  const db = getDatabase()
-  const info = db
-    .prepare(`
-      UPDATE approval_queue
-      SET status = ?, revision_note = ?, resolved_at = datetime('now')
-      WHERE id = ?
-    `)
-    .run(decision, revisionNote ?? null, id)
-  if (info.changes === 0) return null
   const row = db.prepare('SELECT * FROM approval_queue WHERE id = ?').get(id) as RawApprovalRow
   return mapApproval(row)
 }

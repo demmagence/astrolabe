@@ -77,6 +77,8 @@ export interface CreatePurchaseOrderInput {
 }
 
 export interface ApprovalQueueRecord {
+  orders?: Array<CreatePurchaseOrderInput & { supplierName:string }>
+  lines?: string[]
   id: string
   taskId: string
   title: string
