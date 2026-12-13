@@ -2,6 +2,9 @@ import { join } from 'path'
 import { app, BrowserWindow, ipcMain, nativeImage, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { IPC_CHANNELS, type AstrolabeAppInfo, type AstrolabePingResult } from '@shared/ipc'
+import { closeDatabase, initDatabase } from './db/database'
+import { registerDatabaseIpcHandlers } from './db/ipc'
+import { getDatabaseSummary, resetDemoDatabase } from './db/repository'
 
 function resolveAppIcon() {
   const iconPath = app.isPackaged
@@ -87,10 +90,24 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WINDOW_CLOSE, (event) => {
     BrowserWindow.fromWebContents(event.sender)?.close()
   })
+
+  registerDatabaseIpcHandlers()
 }
+
+const isVerifyDbMode = process.argv.includes('--verify-db')
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('id.astrolabe.desktop')
+  initDatabase()
+
+  if (isVerifyDbMode) {
+    const initial = getDatabaseSummary()
+    const afterReset = resetDemoDatabase()
+    console.log(JSON.stringify({ ok: true, initial, afterReset }))
+    closeDatabase()
+    app.exit(0)
+    return
+  }
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
@@ -104,6 +121,10 @@ app.whenReady().then(() => {
       createMainWindow()
     }
   })
+})
+
+app.on('will-quit', () => {
+  closeDatabase()
 })
 
 app.on('window-all-closed', () => {
