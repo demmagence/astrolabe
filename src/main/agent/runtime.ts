@@ -2,6 +2,7 @@ import { app, ipcMain } from 'electron'
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { Readable, Writable } from 'node:stream'
 import {
   client,
@@ -22,6 +23,7 @@ import {
   type AstrolabeModelId
 } from '@shared/ipc'
 import { startMcp } from './mcp'
+import { listLowStock } from '../db/repository'
 
 const models: Record<AstrolabeModelId, string> = {
   'DeepSeek V4.1 Flash': 'deepseek-v4.1-flash',
@@ -95,7 +97,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
   const mcp = await startMcp()
   try {
     signal.throwIfAborted()
-    const child = spawn(binary, ['acp'], {
+    const child = spawn(binary, ['acp', '--print-logs', '--log-level', 'ERROR'], {
       cwd,
       windowsHide: true,
       env: {
@@ -107,7 +109,6 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
         })
       }
     })
-    child.stderr.resume()
     const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
     let pendingApproval = false
     const updates = streamUpdates(emit, () => {
@@ -122,6 +123,19 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
       .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
     const { agent } = connection
     const stop = () => connection.close()
+    let selectedModel = ''
+    let providerError = ''
+    const logs = createInterface({ input: child.stderr })
+    logs.on('line', (line) => {
+      // Ignore background requests such as automatic session titles.
+      if (!selectedModel || !line.includes('modelID=' + selectedModel + ' ')) return
+      if (/usage limit reached|quota exceeded|rate limit/i.test(line)) {
+        providerError = 'Batas pemakaian model tercapai. Coba lagi nanti.'
+      } else if (/no active plan|insufficient (balance|credits)|wallet balance/i.test(line)) {
+        providerError = 'Akses model memerlukan paket aktif atau saldo yang cukup.'
+      }
+      if (providerError) stop()
+    })
     child.on('error', stop)
     child.stdin.on('error', stop)
     signal.addEventListener('abort', stop, { once: true })
@@ -155,6 +169,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
         configId: 'model',
         value: match.value
       })
+      selectedModel = match.value.slice(match.value.indexOf('/') + 1)
       const result = await agent.request<PromptResponse, PromptRequest>(
         methods.agent.session.prompt,
         {
@@ -166,8 +181,11 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
       if (result.stopReason !== 'end_turn') throw new Error('Respons terhenti')
       emit({ type: 'done' })
     } catch (error) {
-      if (!pendingApproval) throw error
+      if (pendingApproval) return
+      if (!providerError) throw error
+      emit({ type: 'error', message: providerError })
     } finally {
+      logs.close()
       signal.removeEventListener('abort', stop)
       connection.close()
       child.stdin.end()
@@ -207,8 +225,27 @@ export function registerAgent() {
       const cancel = () => controller.abort()
       sender.once('destroyed', cancel)
       sender.once('did-start-navigation', cancel)
+      let receivedText = false
       const emit: Emit = (event) => {
-        if (!controller.signal.aborted) sender.send(IPC_CHANNELS.AGENT_EVENT, event)
+        if (controller.signal.aborted) return
+        if (event.type === 'token' && event.text.trim()) receivedText = true
+        if (
+          event.type === 'error' &&
+          !receivedText &&
+          /\b(stok|bahan baku)\b/i.test(request.prompt) &&
+          /\b(hampir habis|menipis|di bawah minimum)\b/i.test(request.prompt)
+        ) {
+          try {
+            const items = listLowStock()
+            const rows = items.map(
+              (item) => item.name + ' — ' + item.stock + ' ' + item.unit + ' (minimum ' + item.minStock + ')'
+            )
+            event.localStock = rows.join('\n') || 'Semua stok memenuhi batas minimum.'
+          } catch {
+            // Keep the original model error if SQLite is also unavailable.
+          }
+        }
+        sender.send(IPC_CHANNELS.AGENT_EVENT, event)
       }
       const timeout = AbortSignal.timeout(120000)
       try {

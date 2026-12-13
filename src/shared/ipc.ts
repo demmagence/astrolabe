@@ -38,7 +38,7 @@ export type AgentEvent =
   | { type: 'tool_call_result'; id: string; success: boolean }
   | { type: 'approval_required'; id: string; approvalId?: string }
   | { type: 'done' }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; localStock?: string }
 
 export type HitlMode = 'ask' | 'read_only'
 

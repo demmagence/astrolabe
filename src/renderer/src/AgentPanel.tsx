@@ -31,6 +31,7 @@ export function AgentPanel() {
             break
           case 'error':
             setStatus(event.message)
+            if (event.localStock) setResponse('Stok menipis dari data lokal\n' + event.localStock)
             break
           case 'done':
             setResponse((previous) => previous || 'Permintaan selesai.')
