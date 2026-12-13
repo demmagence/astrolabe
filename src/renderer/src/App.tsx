@@ -19,6 +19,7 @@ export default function App() {
     latencyMs: null,
     error: null
   })
+  const [resetVersion,setResetVersion]=useState(0)
   const [resetting, setResetting] = useState(false)
 
   useEffect(() => {
@@ -55,6 +56,7 @@ export default function App() {
     try {
       const db = await window.astrolabe.db.resetDemoData()
       setStatus((prev) => ({ ...prev, db, error: null }))
+      setResetVersion(v=>v+1)
     } catch (err) {
       setStatus((prev) => ({
         ...prev,
@@ -86,7 +88,7 @@ export default function App() {
           </div>
         </div>
 
-        <AgentPanel />
+        <AgentPanel key={resetVersion} onSummary={db=>setStatus(prev=>({...prev,db}))} />
         <div className="rounded-xl bg-composer-inner border border-composer-border p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between text-[12.5px]">
             <span className="inline-flex items-center gap-2 text-ink-secondary">

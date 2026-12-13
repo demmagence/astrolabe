@@ -29,7 +29,7 @@ const item = z.strictObject({
   qty: z.number().positive(),
   unitPrice: money
 })
-const order = z.strictObject({
+export const order = z.strictObject({
   supplierId: text,
   supplierName: text,
   poNumber: text,
@@ -48,7 +48,7 @@ const stock = z.strictObject({
   defaultOrderQty: z.number().nonnegative(),
   updatedAt: text
 })
-const document = z.discriminatedUnion('type', [
+export const document = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('profit_loss'), report: sales }),
   z.strictObject({ type: z.literal('purchase_order'), poId: text, order })
 ])
