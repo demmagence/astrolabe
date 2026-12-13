@@ -1,3 +1,4 @@
+import { writeFileSync } from 'fs'
 import { join } from 'path'
 import { app, BrowserWindow, ipcMain, nativeImage, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -98,7 +99,17 @@ const isVerifyDbMode = process.argv.includes('--verify-db')
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('id.astrolabe.desktop')
-  initDatabase()
+
+  try {
+    initDatabase()
+  } catch (err) {
+    const message = err instanceof Error ? err.stack ?? err.message : String(err)
+    try {
+      writeFileSync(join(app.getPath('userData'), 'startup-error.log'), `${message}\n`, 'utf8')
+    } catch {
+      // ignore logging failure
+    }
+  }
 
   if (isVerifyDbMode) {
     const initial = getDatabaseSummary()
