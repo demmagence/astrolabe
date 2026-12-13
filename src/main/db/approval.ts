@@ -89,6 +89,10 @@ export function preview(entry: ApprovalQueueRecord) {
 
 async function printPdf(draft: z.infer<typeof document>) {
   const lines = linesFor(draft)
+  const subtitle =
+    draft.type === 'profit_loss'
+      ? 'Laporan Laba Rugi — Kedai Kopi Pagi'
+      : 'Purchase Order — Kedai Kopi Pagi'
   const content = lines
     .join('\n\n')
     .replaceAll('&', '&amp;')
@@ -100,12 +104,65 @@ async function printPdf(draft: z.infer<typeof document>) {
   })
   try {
     const html =
-      '<meta charset="utf-8"><style>body{font:16px Arial;white-space:pre-wrap;overflow-wrap:anywhere;margin:40px}</style><h1>Astrolabe</h1>' +
-      content
+      '<meta charset="utf-8"><style>body{font:15px/1.6 Arial,sans-serif;color:#1b1815;margin:44px}h1{margin:0 0 4px;font-size:24px}p.sub{margin:0 0 24px;color:#666;font-size:13px}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid #ddd;padding-top:18px}</style><h1>Astrolabe</h1><p class="sub">' +
+      subtitle +
+      '</p><pre>' +
+      content +
+      '</pre>'
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
     return await win.webContents.printToPDF({ pageSize: 'A4' })
   } finally {
     win.destroy()
+  }
+}
+
+function computeProfitLossSummary(transactions: ReturnType<typeof repo.listTransactions>) {
+  const totals = {
+    sales: 0,
+    cashIn: 0,
+    cashOut: 0,
+    netProfit: 0,
+    pendingCount: 0,
+    pendingAmount: 0
+  }
+  for (const tx of transactions) {
+    if (tx.status === 'discrepancy') {
+      totals.pendingCount++
+      totals.pendingAmount += tx.amount
+    } else if (tx.amount > 0) {
+      totals.cashIn += tx.amount
+      if (/penjualan|qris|pos|sales/i.test(tx.description + ' ' + tx.source)) {
+        totals.sales += tx.amount
+      }
+    } else {
+      totals.cashOut -= tx.amount
+    }
+  }
+  totals.netProfit = totals.cashIn - totals.cashOut
+  return totals
+}
+
+function writePdfFile(folder: string, preferredName: string, pdf: Buffer): string {
+  mkdirSync(folder, { recursive: true })
+  const safeBase = preferredName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.pdf$/i, '')
+  const candidate = join(folder, `${safeBase || randomUUID()}.pdf`)
+  try {
+    const fd = openSync(candidate, 'wx')
+    try {
+      writeFileSync(fd, pdf)
+    } finally {
+      closeSync(fd)
+    }
+    return candidate
+  } catch {
+    const fallback = join(folder, `${safeBase || 'dokumen'}-${randomUUID().slice(0, 8)}.pdf`)
+    const fd = openSync(fallback, 'wx')
+    try {
+      writeFileSync(fd, pdf)
+    } finally {
+      closeSync(fd)
+    }
+    return fallback
   }
 }
 
@@ -159,8 +216,56 @@ export async function decide(
       ? document.parse(entry.payload.document)
       : null
   const pdf = draft ? await printPdf(draft) : null
+
+  let reconciliationPdf: { title: string; buffer: Buffer } | null = null
+  if (decision === 'approved' && entry.actionType === 'reconciliation') {
+    const statusById = new Map<string, 'matched' | 'discrepancy'>()
+    for (const row of adjustments(entry)) {
+      if (!row.transactionId) continue
+      statusById.set(row.transactionId, entry.payload.report ? row.status : 'matched')
+    }
+    const projectedTransactions = repo.listTransactions().map((tx) => {
+      const nextStatus = statusById.get(tx.id)
+      return nextStatus ? { ...tx, status: nextStatus } : tx
+    })
+    const report = computeProfitLossSummary(projectedTransactions)
+    const docTitle =
+      typeof entry.payload.outputDocumentTitle === 'string' &&
+      entry.payload.outputDocumentTitle.trim()
+        ? entry.payload.outputDocumentTitle.trim()
+        : 'Laporan_Laba_Rugi_Des2026.pdf'
+    reconciliationPdf = {
+      title: docTitle,
+      buffer: await printPdf({ type: 'profit_loss', report })
+    }
+  }
+
+  const purchaseOrderPdfs: Array<{ title: string; buffer: Buffer }> = []
+  if (decision === 'approved' && entry.actionType === 'purchase_order') {
+    const orders = ordersFor(entry)
+    for (const po of orders) {
+      const adjustedItems = po.items.map((item) => ({
+        ...item,
+        qty: Object.hasOwn(quantities, item.skuId) ? quantities[item.skuId] : item.qty
+      }))
+      const adjustedTotal = z
+        .int()
+        .nonnegative()
+        .parse(adjustedItems.reduce((n, i) => n + i.qty * i.unitPrice, 0))
+      const poDraft = document.parse({
+        type: 'purchase_order',
+        poId: String(entry.payload.poId ?? po.poNumber),
+        order: { ...po, items: adjustedItems, totalAmount: adjustedTotal }
+      })
+      purchaseOrderPdfs.push({
+        title: `${po.poNumber}.pdf`,
+        buffer: await printPdf(poDraft)
+      })
+    }
+  }
+
   const db = getDatabase()
-  let created: string | undefined
+  const createdFiles: string[] = []
   try {
     return db
       .transaction(() => {
@@ -173,7 +278,24 @@ export async function decide(
         if (!claim.changes) throw new Error('Proposal sudah berubah.')
         let summary = entry.title + ' — ' + (revision ?? entry.summary)
         if (decision === 'approved') {
-          if (entry.actionType === 'purchase_order') summary = approveOrders(entry, quantities)
+          const folder = join(app.getPath('documents'), 'Astrolabe')
+          const today = new Date().toISOString().slice(0, 10)
+
+          if (entry.actionType === 'purchase_order') {
+            summary = approveOrders(entry, quantities)
+            for (const poDoc of purchaseOrderPdfs) {
+              const path = writePdfFile(folder, poDoc.title, poDoc.buffer)
+              createdFiles.push(path)
+              repo.addDocument({
+                title: poDoc.title,
+                docType: 'Purchase Order',
+                filePath: path,
+                sizeLabel: Math.max(1, Math.ceil(poDoc.buffer.length / 1024)) + ' KB',
+                createdDate: today
+              })
+              entry.payload.filePath = path
+            }
+          }
           if (entry.actionType === 'reconciliation') {
             const transactions = new Map(repo.listTransactions().map((t) => [t.id, t]))
             for (const row of adjustments(entry)) {
@@ -185,6 +307,18 @@ export async function decide(
                 throw new Error('Transaksi sudah berubah.')
               const nextStatus = entry.payload.report ? row.status : 'matched'
               repo.updateTransactionStatus(tx.id, nextStatus, 'Rekonsiliasi ' + id)
+            }
+            if (reconciliationPdf) {
+              const path = writePdfFile(folder, reconciliationPdf.title, reconciliationPdf.buffer)
+              createdFiles.push(path)
+              repo.addDocument({
+                title: reconciliationPdf.title,
+                docType: 'Laba Rugi',
+                filePath: path,
+                sizeLabel: Math.max(1, Math.ceil(reconciliationPdf.buffer.length / 1024)) + ' KB',
+                createdDate: today
+              })
+              entry.payload.filePath = path
             }
           }
           if (pdf && draft) {
@@ -198,22 +332,14 @@ export async function decide(
               )
                 throw new Error('PO sudah berubah. Ajukan ekspor baru.')
             }
-            const folder = join(app.getPath('documents'), 'Astrolabe')
-            mkdirSync(folder, { recursive: true })
-            const path = join(folder, randomUUID() + '.pdf')
-            const fd = openSync(path, 'wx')
-            created = path
-            try {
-              writeFileSync(fd, pdf)
-            } finally {
-              closeSync(fd)
-            }
+            const path = writePdfFile(folder, entry.title, pdf)
+            createdFiles.push(path)
             repo.addDocument({
               title: entry.title,
               docType: draft.type === 'profit_loss' ? 'Laba Rugi' : 'Purchase Order',
               filePath: path,
-              sizeLabel: Math.ceil(pdf.length / 1024) + ' KB',
-              createdDate: new Date().toISOString().slice(0, 10)
+              sizeLabel: Math.max(1, Math.ceil(pdf.length / 1024)) + ' KB',
+              createdDate: today
             })
             entry.payload.filePath = path
             summary = entry.title + ' — ' + path
@@ -228,7 +354,13 @@ export async function decide(
       })
       .immediate()
   } catch (error) {
-    if (created) unlinkSync(created)
+    for (const file of createdFiles) {
+      try {
+        unlinkSync(file)
+      } catch {
+        // ignore cleanup failure
+      }
+    }
     throw error
   }
 }
