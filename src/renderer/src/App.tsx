@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  BookOpen,
-  FileText,
-  Package,
-  PanelRightClose,
-  PanelRightOpen,
-  Plus,
-  ShieldCheck
-} from 'lucide-react'
+import { BookOpen, FileText, Package, Plus, ShieldCheck } from 'lucide-react'
 import type {
   ApprovalQueueRecord,
   ApprovalStatus,
@@ -26,8 +18,18 @@ import { FloatingArtifactPanel } from './components/FloatingArtifactPanel'
 import { FloatingSidebar } from './components/FloatingSidebar'
 import { HomeWelcome } from './components/HomeWelcome'
 import { LocalInfoModal } from './components/LocalInfoModal'
+import { TaskThreadView } from './components/TaskThreadView'
 import { TwoTierComposer } from './components/TwoTierComposer'
-import type { ComposerAttachment, NavSection, RecentSession } from './types/shell'
+import type {
+  ComposerAttachment,
+  NavSection,
+  RecentSession,
+  SessionStatus,
+  ThreadMessage
+} from './types/shell'
+
+const RECENTS_STORAGE_KEY = 'astrolabe:recent-sessions:v1'
+const MAX_CSV_CHARS = 16000
 
 const INITIAL_SESSIONS: RecentSession[] = [
   {
@@ -38,9 +40,47 @@ const INITIAL_SESSIONS: RecentSession[] = [
     timestampLabel: '12 Des',
     mode: 'ask',
     model: AVAILABLE_MODELS[0],
+    status: 'pending_approval',
     statusLabel: 'Menunggu persetujuan',
-    prompt:
-      'Cocokkan mutasi QRIS Desember dengan rekap kasir Kedai Kopi Pagi dan siapkan draf laporan Laba Rugi.'
+    messages: [
+      {
+        id: 'msg-rec-1',
+        role: 'user',
+        content:
+          'Cocokkan mutasi QRIS Desember dengan rekap kasir Kedai Kopi Pagi dan siapkan draf laporan Laba Rugi.',
+        attachments: [
+          {
+            id: 'att-rec-1',
+            name: 'mutasi-qris-des2026.csv',
+            sizeLabel: '14 KB'
+          }
+        ],
+        createdAt: '12 Des'
+      },
+      {
+        id: 'msg-rec-2',
+        role: 'assistant',
+        content:
+          'Sebesar Rp18.450.000 sudah cocok penuh dengan rekap kasir. Ditemukan 2 pos selisih (Settlement QRIS Tertunda #44 dan Belanja Es Batu & Cup Darurat) yang menunggu persetujuanmu di panel kanan sebelum jurnal diperbarui dan Laporan Laba Rugi diterbitkan.',
+        toolCalls: [
+          {
+            id: 'tc-rec-1',
+            title: 'Rekonsiliasi Mutasi QRIS & Kasir',
+            status: 'completed',
+            ms: 38,
+            summary: 'Rp18.450.000 cocok · 2 pos selisih terdeteksi'
+          },
+          {
+            id: 'tc-rec-2',
+            title: 'Ajukan Pembaruan Jurnal & Laba Rugi',
+            status: 'waiting_hitl',
+            approvalId: 'APR-01',
+            summary: 'Menunggu persetujuan pemilik di panel kanan'
+          }
+        ],
+        createdAt: '12 Des'
+      }
+    ]
   },
   {
     id: 'task-po',
@@ -50,9 +90,40 @@ const INITIAL_SESSIONS: RecentSession[] = [
     timestampLabel: '12 Des',
     mode: 'ask',
     model: AVAILABLE_MODELS[1],
+    status: 'pending_approval',
     statusLabel: 'Menunggu persetujuan',
-    prompt:
-      'Periksa stok bahan baku yang menipis menjelang akhir pekan dan susun draf Purchase Order ke pemasok.'
+    messages: [
+      {
+        id: 'msg-po-1',
+        role: 'user',
+        content:
+          'Periksa stok bahan baku yang menipis menjelang akhir pekan dan susun draf Purchase Order ke pemasok.',
+        createdAt: '12 Des'
+      },
+      {
+        id: 'msg-po-2',
+        role: 'assistant',
+        content:
+          'Ditemukan 2 bahan baku kritis di bawah batas aman: Biji Kopi Arabika Gayo (3 kg) dan Susu UHT Barista (8 karton). Draf Purchase Order sudah siap di panel kanan—kamu bisa menyesuaikan jumlah pesanan sebelum menyetujui.',
+        toolCalls: [
+          {
+            id: 'tc-po-1',
+            title: 'Cek Stok Bahan Baku Lokal',
+            status: 'completed',
+            ms: 21,
+            summary: '2 dari 4 SKU berada di bawah batas stok minimum'
+          },
+          {
+            id: 'tc-po-2',
+            title: 'Susun Draf Purchase Order',
+            status: 'waiting_hitl',
+            approvalId: 'APR-02',
+            summary: 'Menunggu persetujuan pemilik di panel kanan'
+          }
+        ],
+        createdAt: '12 Des'
+      }
+    ]
   }
 ]
 
@@ -200,6 +271,24 @@ const FALLBACK_APPROVALS: ApprovalQueueRecord[] = [
   }
 ]
 
+function loadStoredSessions(): RecentSession[] {
+  try {
+    const raw = window.localStorage.getItem(RECENTS_STORAGE_KEY)
+    if (!raw) return INITIAL_SESSIONS
+    const parsed = JSON.parse(raw) as RecentSession[]
+    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_SESSIONS
+    return parsed.map((session) => ({
+      ...session,
+      status: session.status === 'streaming' ? 'completed' : (session.status ?? 'completed'),
+      messages: Array.isArray(session.messages)
+        ? session.messages.map((msg) => ({ ...msg, streaming: false }))
+        : []
+    }))
+  } catch {
+    return INITIAL_SESSIONS
+  }
+}
+
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   const kb = bytes / 1024
@@ -218,11 +307,25 @@ function decisionStatusLabel(decision: Exclude<ApprovalStatus, 'pending_approval
   }
 }
 
+function buildAgentPrompt(text: string, files: ComposerAttachment[]): string {
+  const base = text.trim() || 'Analisis lampiran CSV yang dikirim.'
+  if (files.length === 0) return base
+
+  const csvBlocks = files
+    .map((file) => {
+      const body = file.content ? file.content.slice(0, MAX_CSV_CHARS) : '(isi tidak tersedia)'
+      return `Lampiran CSV (${file.name}):\n${body}`
+    })
+    .join('\n\n')
+
+  return `${base}\n\n${csvBlocks}`.slice(0, 15800)
+}
+
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [activeSection, setActiveSection] = useState<NavSection>('home')
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
-  const [recentSessions, setRecentSessions] = useState<RecentSession[]>(INITIAL_SESSIONS)
+  const [recentSessions, setRecentSessions] = useState<RecentSession[]>(loadStoredSessions)
 
   const [prompt, setPrompt] = useState('')
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
@@ -238,12 +341,33 @@ export default function App() {
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | null>(null)
   const [artifactPanelOpen, setArtifactPanelOpen] = useState(false)
   const [resolvingApproval, setResolvingApproval] = useState(false)
+  const [agentBusy, setAgentBusy] = useState(false)
 
   const [resetVersion, setResetVersion] = useState(0)
   const [resettingDemo, setResettingDemo] = useState(false)
   const [localInfoOpen, setLocalInfoOpen] = useState(false)
 
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const streamingTargetRef = useRef<{ sessionId: string; assistantMessageId: string } | null>(null)
+
+  useEffect(() => {
+    try {
+      const serializable = recentSessions.map((session) => ({
+        ...session,
+        messages: session.messages.map((msg) => ({
+          ...msg,
+          attachments: msg.attachments?.map(({ id, name, sizeLabel }) => ({
+            id,
+            name,
+            sizeLabel
+          }))
+        }))
+      }))
+      window.localStorage.setItem(RECENTS_STORAGE_KEY, JSON.stringify(serializable))
+    } catch {
+      // Ignore storage quota or serialization errors.
+    }
+  }, [recentSessions])
 
   const focusComposer = useCallback(() => {
     setActiveSessionId(null)
@@ -255,7 +379,7 @@ export default function App() {
 
   const loadWorkspaceData = useCallback(async () => {
     const bridge = window.astrolabe
-    if (!bridge) return
+    if (!bridge) return null
     const [info, summary, currentMode, approvalList, txList, invList] = await Promise.all([
       bridge.getAppInfo(),
       bridge.db.getSummary(),
@@ -270,6 +394,7 @@ export default function App() {
     setApprovals(approvalList)
     setTransactions(txList)
     setInventory(invList)
+    return { approvalList }
   }, [])
 
   useEffect(() => {
@@ -287,6 +412,159 @@ export default function App() {
       active = false
     }
   }, [loadWorkspaceData])
+
+  const updateAssistantMessage = useCallback(
+    (
+      sessionId: string,
+      messageId: string,
+      updater: (msg: ThreadMessage) => ThreadMessage,
+      sessionStatusPatch?: { status?: SessionStatus; statusLabel?: string; approvalId?: string }
+    ) => {
+      setRecentSessions((prev) =>
+        prev.map((session) => {
+          if (session.id !== sessionId) return session
+          return {
+            ...session,
+            ...(sessionStatusPatch ?? {}),
+            messages: session.messages.map((msg) => (msg.id === messageId ? updater(msg) : msg))
+          }
+        })
+      )
+    },
+    []
+  )
+
+  useEffect(() => {
+    const agentApi = window.astrolabe?.agent
+    if (!agentApi) return
+
+    const unsubscribe = agentApi.subscribe((event) => {
+      const target = streamingTargetRef.current
+      if (!target) return
+
+      switch (event.type) {
+        case 'token':
+          updateAssistantMessage(target.sessionId, target.assistantMessageId, (msg) => ({
+            ...msg,
+            content: msg.content + event.text
+          }))
+          break
+
+        case 'tool_call_start':
+          updateAssistantMessage(target.sessionId, target.assistantMessageId, (msg) => {
+            const existing = msg.toolCalls ?? []
+            if (existing.some((step) => step.id === event.id)) return msg
+            return {
+              ...msg,
+              toolCalls: [
+                ...existing,
+                { id: event.id, title: event.title, status: 'running' }
+              ]
+            }
+          })
+          break
+
+        case 'tool_call_result':
+          updateAssistantMessage(target.sessionId, target.assistantMessageId, (msg) => ({
+            ...msg,
+            toolCalls: (msg.toolCalls ?? []).map((step) =>
+              step.id === event.id
+                ? {
+                    ...step,
+                    status: step.status === 'waiting_hitl'
+                      ? 'waiting_hitl'
+                      : event.success
+                        ? 'completed'
+                        : 'failed',
+                    ms: event.ms,
+                    summary: event.summary ?? step.summary
+                  }
+                : step
+            )
+          }))
+          break
+
+        case 'approval_required':
+          updateAssistantMessage(
+            target.sessionId,
+            target.assistantMessageId,
+            (msg) => ({
+              ...msg,
+              toolCalls: (msg.toolCalls ?? []).map((step) =>
+                step.id === event.id
+                  ? {
+                      ...step,
+                      status: 'waiting_hitl',
+                      approvalId: event.approvalId
+                    }
+                  : step
+              )
+            }),
+            {
+              status: 'pending_approval',
+              statusLabel: 'Menunggu persetujuan',
+              approvalId: event.approvalId
+            }
+          )
+          void loadWorkspaceData().then((res) => {
+            const list = res?.approvalList ?? []
+            const targetId =
+              event.approvalId ??
+              list.find((item) => item.status === 'pending_approval')?.id ??
+              null
+            if (targetId) {
+              setSelectedApprovalId(targetId)
+              setArtifactPanelOpen(true)
+            }
+          })
+          break
+
+        case 'error':
+          updateAssistantMessage(
+            target.sessionId,
+            target.assistantMessageId,
+            (msg) => ({
+              ...msg,
+              streaming: false,
+              error: event.message,
+              content: event.localStock
+                ? `${msg.content ? msg.content + '\n\n' : ''}Stok menipis dari data lokal:\n${event.localStock}`
+                : msg.content
+            }),
+            { status: 'completed', statusLabel: 'Perlu perhatian' }
+          )
+          break
+
+        case 'done':
+          setRecentSessions((prev) =>
+            prev.map((session) => {
+              if (session.id !== target.sessionId) return session
+              const nextStatus: SessionStatus =
+                session.status === 'streaming' ? 'completed' : session.status
+              const nextLabel =
+                session.status === 'streaming' ? 'Selesai' : session.statusLabel
+              return {
+                ...session,
+                status: nextStatus,
+                statusLabel: nextLabel,
+                messages: session.messages.map((msg) => {
+                  if (msg.id !== target.assistantMessageId) return msg
+                  const hasTools = (msg.toolCalls?.length ?? 0) > 0
+                  return {
+                    ...msg,
+                    streaming: false,
+                    content: msg.content || (hasTools ? '' : 'Permintaan selesai.')
+                  }
+                })
+              }
+            })
+          )
+          break
+      }
+    })
+
+    return unsubscribe
+  }, [loadWorkspaceData, updateAssistantMessage])
 
   const pendingApprovalsCount =
     dbSummary?.pendingApprovals ??
@@ -336,6 +614,14 @@ export default function App() {
     }
   }
 
+  const handleOpenArtifact = (approvalId?: string) => {
+    const targetId = approvalId ?? activeApproval?.id ?? null
+    if (targetId) {
+      setSelectedApprovalId(targetId)
+      setArtifactPanelOpen(true)
+    }
+  }
+
   const handleChangeMode = (nextMode: HitlMode) => {
     setMode(nextMode)
     void window.astrolabe?.db.mode(nextMode).catch(() => {
@@ -343,12 +629,24 @@ export default function App() {
     })
   }
 
-  const handleAddFiles = (files: FileList) => {
-    const nextAttachments: ComposerAttachment[] = Array.from(files).map((file, index) => ({
-      id: `${Date.now()}-${index}-${file.name}`,
-      name: file.name,
-      sizeLabel: formatFileSize(file.size)
-    }))
+  const handleAddFiles = async (files: FileList) => {
+    const fileArray = Array.from(files)
+    const nextAttachments: ComposerAttachment[] = await Promise.all(
+      fileArray.map(async (file, index) => {
+        let content: string | undefined
+        try {
+          content = (await file.text()).slice(0, MAX_CSV_CHARS)
+        } catch {
+          content = undefined
+        }
+        return {
+          id: `${Date.now()}-${index}-${file.name}`,
+          name: file.name,
+          sizeLabel: formatFileSize(file.size),
+          content
+        }
+      })
+    )
     setAttachments((prev) => [...prev, ...nextAttachments])
   }
 
@@ -356,35 +654,132 @@ export default function App() {
     setAttachments((prev) => prev.filter((item) => item.id !== id))
   }
 
+  const dispatchAgentTurn = useCallback(
+    async (
+      targetSessionId: string,
+      userText: string,
+      attachedFiles: ComposerAttachment[],
+      selectedModel: AstrolabeModelId
+    ) => {
+      const now = Date.now()
+      const userMessage: ThreadMessage = {
+        id: `msg-u-${now}`,
+        role: 'user',
+        content: userText || 'Analisis lampiran CSV yang dikirim.',
+        attachments: attachedFiles.length > 0 ? [...attachedFiles] : undefined,
+        createdAt: 'Baru saja'
+      }
+      const assistantMessageId = `msg-a-${now + 1}`
+      const assistantPlaceholder: ThreadMessage = {
+        id: assistantMessageId,
+        role: 'assistant',
+        content: '',
+        toolCalls: [],
+        streaming: true,
+        createdAt: 'Baru saja'
+      }
+
+      setRecentSessions((prev) =>
+        prev.map((session) =>
+          session.id === targetSessionId
+            ? {
+                ...session,
+                status: 'streaming',
+                statusLabel: 'Memproses...',
+                timestampLabel: 'Baru saja',
+                messages: [...session.messages, userMessage, assistantPlaceholder]
+              }
+            : session
+        )
+      )
+
+      streamingTargetRef.current = { sessionId: targetSessionId, assistantMessageId }
+      setAgentBusy(true)
+
+      const agentApi = window.astrolabe?.agent
+      if (!agentApi) {
+        updateAssistantMessage(
+          targetSessionId,
+          assistantMessageId,
+          (msg) => ({
+            ...msg,
+            streaming: false,
+            content:
+              'Bridge agen lokal belum terhubung di pratinjau browser ini. Jalankan melalui aplikasi desktop Astrolabe untuk memproses instruksi dengan model dan SQLite lokal.'
+          }),
+          { status: 'completed', statusLabel: 'Selesai' }
+        )
+        streamingTargetRef.current = null
+        setAgentBusy(false)
+        return
+      }
+
+      try {
+        const fullPrompt = buildAgentPrompt(userText, attachedFiles)
+        await agentApi.prompt({ model: selectedModel, prompt: fullPrompt })
+      } catch (err) {
+        updateAssistantMessage(
+          targetSessionId,
+          assistantMessageId,
+          (msg) => ({
+            ...msg,
+            streaming: false,
+            error: err instanceof Error ? err.message : 'Gagal menghubungi agen lokal.'
+          }),
+          { status: 'completed', statusLabel: 'Gagal' }
+        )
+      } finally {
+        updateAssistantMessage(targetSessionId, assistantMessageId, (msg) =>
+          msg.streaming ? { ...msg, streaming: false } : msg
+        )
+        streamingTargetRef.current = null
+        setAgentBusy(false)
+        void loadWorkspaceData()
+      }
+    },
+    [loadWorkspaceData, updateAssistantMessage]
+  )
+
   const handleSubmitPrompt = () => {
+    if (agentBusy) return
     const trimmed = prompt.trim()
     if (!trimmed && attachments.length === 0) return
+
+    const currentAttachments = [...attachments]
+    setPrompt('')
+    setAttachments([])
+
+    if (activeSessionId) {
+      void dispatchAgentTurn(activeSessionId, trimmed, currentAttachments, model)
+      return
+    }
 
     const title =
       trimmed.length > 0
         ? trimmed.length > 42
           ? `${trimmed.slice(0, 42)}...`
           : trimmed
-        : `Lampiran ${attachments[0]?.name ?? 'CSV'}`
+        : `Lampiran ${currentAttachments[0]?.name ?? 'CSV'}`
 
+    const newSessionId = `task-${Date.now()}`
     const newSession: RecentSession = {
-      id: `task-${Date.now()}`,
+      id: newSessionId,
       title,
       timestampLabel: 'Baru saja',
       mode,
       model,
-      prompt: trimmed || 'Analisis lampiran CSV yang dikirim.',
-      attachments: attachments.length > 0 ? [...attachments] : undefined,
-      statusLabel: mode === 'ask' ? 'Mode Tanya dulu' : 'Mode baca saja'
+      status: 'streaming',
+      statusLabel: 'Memproses...',
+      messages: []
     }
 
     setRecentSessions((prev) => [newSession, ...prev])
     setActiveSection('home')
-    setActiveSessionId(newSession.id)
+    setActiveSessionId(newSessionId)
     setSelectedApprovalId(null)
     setArtifactPanelOpen(false)
-    setPrompt('')
-    setAttachments([])
+
+    void dispatchAgentTurn(newSessionId, trimmed, currentAttachments, model)
   }
 
   const handleResolveApproval = async (
@@ -415,15 +810,43 @@ export default function App() {
         )
       }
 
-      const targetTaskId = resolved?.taskId ?? approvals.find((a) => a.id === id)?.taskId
+      const targetApproval = resolved ?? approvals.find((a) => a.id === id) ?? null
+      const targetTaskId = targetApproval?.taskId
       const statusText = decisionStatusLabel(decision)
+
       setRecentSessions((prev) =>
-        prev.map((session) =>
-          session.id === targetTaskId || session.approvalId === id
-            ? { ...session, statusLabel: statusText }
-            : session
-        )
+        prev.map((session) => {
+          if (session.id !== targetTaskId && session.approvalId !== id) return session
+          return {
+            ...session,
+            status: decision,
+            statusLabel: statusText,
+            messages: session.messages.map((msg) => ({
+              ...msg,
+              toolCalls: msg.toolCalls?.map((step) =>
+                step.status === 'waiting_hitl' || step.approvalId === id
+                  ? {
+                      ...step,
+                      status: decision === 'approved' ? 'completed' : 'failed',
+                      summary: `${statusText}${revisionNote ? `: ${revisionNote}` : ''}`
+                    }
+                  : step
+              )
+            }))
+          }
+        })
       )
+
+      if (
+        decision === 'revision_requested' &&
+        revisionNote &&
+        targetApproval &&
+        activeSessionId &&
+        window.astrolabe?.agent
+      ) {
+        const revisePrompt = `Revisi draf ${targetApproval.title} sesuai catatan pemilik: ${revisionNote}\nData draf: ${JSON.stringify(targetApproval.payload).slice(0, 13000)}`
+        void dispatchAgentTurn(activeSessionId, revisePrompt, [], model)
+      }
     } finally {
       setResolvingApproval(false)
     }
@@ -440,6 +863,11 @@ export default function App() {
         setApprovals(FALLBACK_APPROVALS)
         setTransactions(FALLBACK_TRANSACTIONS)
         setInventory(FALLBACK_INVENTORY)
+      }
+      try {
+        window.localStorage.removeItem(RECENTS_STORAGE_KEY)
+      } catch {
+        // Ignore storage errors.
       }
       setRecentSessions(INITIAL_SESSIONS)
       setActiveSessionId(null)
@@ -584,82 +1012,16 @@ export default function App() {
         {activeSection !== 'home' ? (
           renderSectionOverview()
         ) : activeSession ? (
-          <div className="flex-1 flex flex-col justify-between min-h-0 px-6 py-6 max-w-[760px] w-full mx-auto">
-            <div className="flex-1 overflow-y-auto pr-1 flex flex-col gap-4 pt-2">
-              {/* Task Header */}
-              <div className="flex items-center justify-between gap-3 pb-2 border-b border-hairline/70">
-                <div className="min-w-0 flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-[22px] leading-snug font-normal text-ink-primary truncate">
-                    {activeSession.title}
-                  </h2>
-                  <span className="text-[11.5px] px-2.5 py-0.5 rounded-full bg-composer-inner border border-composer-border text-ink-secondary">
-                    {activeSession.mode === 'ask' ? 'Tanya dulu' : 'Mode baca saja'} ·{' '}
-                    {activeSession.model}
-                  </span>
-                </div>
+          <div className="flex-1 flex flex-col justify-between min-h-0 px-6 py-5 max-w-[760px] w-full mx-auto">
+            <TaskThreadView
+              session={activeSession}
+              hasArtifact={Boolean(activeApproval)}
+              artifactPanelOpen={artifactPanelOpen}
+              onToggleArtifactPanel={() => setArtifactPanelOpen((prev) => !prev)}
+              onOpenArtifact={handleOpenArtifact}
+            />
 
-                {activeApproval && (
-                  <button
-                    type="button"
-                    onClick={() => setArtifactPanelOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-floating border border-hairline hover:bg-active text-[12px] text-ink-secondary hover:text-ink-primary transition-colors shrink-0"
-                  >
-                    {artifactPanelOpen ? (
-                      <>
-                        <PanelRightClose className="w-3.5 h-3.5 text-brass" />
-                        <span>Tutup panel</span>
-                      </>
-                    ) : (
-                      <>
-                        <PanelRightOpen className="w-3.5 h-3.5 text-brass" />
-                        <span>Buka panel</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-
-              <div className="rounded-2xl bg-floating border border-hairline p-5 shadow-[0_12px_30px_rgba(0,0,0,0.35)] flex flex-col gap-3">
-                {activeSession.prompt && (
-                  <p className="text-[13.5px] leading-relaxed text-ink-secondary">
-                    {activeSession.prompt}
-                  </p>
-                )}
-
-                {activeSession.attachments && activeSession.attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {activeSession.attachments.map((file) => (
-                      <span
-                        key={file.id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-composer-inner border border-composer-border text-[11.5px] text-ink-secondary"
-                      >
-                        <span className="text-ink-primary">{file.name}</span>
-                        <span className="text-ink-muted">{file.sizeLabel}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {activeApproval && (
-                  <div className="pt-2 border-t border-hairline flex items-center justify-between gap-2 text-[12px]">
-                    <span className="text-ink-muted">
-                      Artefak terkait tersedia di panel split kanan.
-                    </span>
-                    {!artifactPanelOpen && (
-                      <button
-                        type="button"
-                        onClick={() => setArtifactPanelOpen(true)}
-                        className="text-brass hover:text-brass-hover font-medium transition-colors"
-                      >
-                        Buka panel
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="pt-4 flex justify-center">
+            <div className="pt-3 flex justify-center shrink-0">
               <TwoTierComposer
                 textareaRef={composerRef}
                 value={prompt}
@@ -672,6 +1034,7 @@ export default function App() {
                 model={model}
                 onChangeModel={setModel}
                 onSubmit={handleSubmitPrompt}
+                busy={agentBusy}
               />
             </div>
           </div>
@@ -690,6 +1053,7 @@ export default function App() {
               model={model}
               onChangeModel={setModel}
               onSubmit={handleSubmitPrompt}
+              busy={agentBusy}
             />
           </div>
         )}

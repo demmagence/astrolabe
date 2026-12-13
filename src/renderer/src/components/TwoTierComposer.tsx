@@ -6,6 +6,7 @@ import {
   Cpu,
   Eye,
   FileSpreadsheet,
+  Loader2,
   Plus,
   ShieldCheck,
   Store,
@@ -26,6 +27,7 @@ interface TwoTierComposerProps {
   model: AstrolabeModelId
   onChangeModel: (model: AstrolabeModelId) => void
   onSubmit: () => void
+  busy?: boolean
 }
 
 const MODE_OPTIONS: Array<{
@@ -56,7 +58,8 @@ export function TwoTierComposer({
   onChangeMode,
   model,
   onChangeModel,
-  onSubmit
+  onSubmit,
+  busy = false
 }: TwoTierComposerProps) {
   const [openMenu, setOpenMenu] = useState<'mode' | 'model' | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -88,7 +91,7 @@ export function TwoTierComposer({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`
   }, [value, textareaRef])
 
-  const canSubmit = value.trim().length > 0 || attachments.length > 0
+  const canSubmit = !busy && (value.trim().length > 0 || attachments.length > 0)
   const activeModeLabel = mode === 'ask' ? 'Tanya dulu' : 'Mode baca saja'
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -176,7 +179,7 @@ export function TwoTierComposer({
             title="Kirim instruksi"
             className="w-8 h-8 rounded-lg bg-brass hover:bg-brass-hover text-[#141210] inline-flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <ArrowUp className="w-4 h-4" />
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
           </button>
         </div>
       </div>
