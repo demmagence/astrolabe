@@ -40,7 +40,7 @@ export interface AgentRequest {
 export type AgentEvent =
   | { type: 'token'; text: string }
   | { type: 'tool_call_start'; id: string; title: string }
-  | { type: 'tool_call_result'; id: string; success: boolean }
+  | { type: 'tool_call_result'; id: string; success: boolean; summary?: string; ms?: number }
   | { type: 'approval_required'; id: string; approvalId?: string }
   | { type: 'done' }
   | { type: 'error'; message: string; localStock?: string }

@@ -40,7 +40,14 @@ const runtimeModels: Record<AstrolabeModelId, string> = {
 
 type Emit = (event: AgentEvent) => void
 
-function pendingProposal(value: unknown): { id?: string } | undefined {
+interface ToolDetails {
+  summary?: string
+  ms?: number
+  pending: boolean
+  approvalId?: string
+}
+
+function toolDetails(value: unknown): ToolDetails | undefined {
   if (typeof value === 'string') {
     try {
       value = JSON.parse(value)
@@ -49,12 +56,17 @@ function pendingProposal(value: unknown): { id?: string } | undefined {
     }
   }
   if (!value || typeof value !== 'object') return
-  if ('status' in value && value.status === 'pending_approval') {
-    const id = 'approvalId' in value ? value.approvalId : 'id' in value ? value.id : undefined
-    return { id: typeof id === 'string' ? id : undefined }
+  if ('structuredContent' in value) return toolDetails(value.structuredContent)
+  if ('output' in value) return toolDetails(value.output)
+  const pending = 'status' in value && value.status === 'pending_approval'
+  if (!pending && !('summary' in value)) return
+  const id = 'approvalId' in value ? value.approvalId : 'id' in value ? value.id : undefined
+  return {
+    pending,
+    approvalId: typeof id === 'string' ? id : undefined,
+    summary: 'summary' in value && typeof value.summary === 'string' ? value.summary : undefined,
+    ms: 'ms' in value && typeof value.ms === 'number' ? value.ms : undefined
   }
-  if ('structuredContent' in value) return pendingProposal(value.structuredContent)
-  if ('output' in value) return pendingProposal(value.output)
 }
 
 function streamUpdates(emit: Emit, pause: () => void) {
@@ -79,16 +91,15 @@ function streamUpdates(emit: Emit, pause: () => void) {
     if (update.status !== 'completed' && update.status !== 'failed') return
     finished.add(id)
     const success = update.status === 'completed'
-    emit({ type: 'tool_call_result', id, success })
-    if (!success) return
-    let proposal = pendingProposal(update.rawOutput)
+    let details = toolDetails(update.rawOutput)
     for (const part of update.content ?? []) {
       if (part.type === 'content' && part.content.type === 'text') {
-        proposal ??= pendingProposal(part.content.text)
+        details ??= toolDetails(part.content.text)
       }
     }
-    if (proposal) {
-      emit({ type: 'approval_required', id, approvalId: proposal.id })
+    emit({ type: 'tool_call_result', id, success, summary: details?.summary, ms: details?.ms })
+    if (success && details?.pending) {
+      emit({ type: 'approval_required', id, approvalId: details.approvalId })
       pause()
     }
   }
@@ -201,9 +212,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
 }
 
 export function registerAgent() {
-  ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, () =>
-    AVAILABLE_MODELS.map((id) => ({ id, label: id }))
-  )
+  ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, () => AVAILABLE_MODELS.map((id) => ({ id, label: id })))
   let active: AbortController | undefined
   let quitting = false
   app.on('before-quit', (event) => {
@@ -244,7 +253,15 @@ export function registerAgent() {
           try {
             const items = listLowStock()
             const rows = items.map(
-              (item) => item.name + ' — ' + item.stock + ' ' + item.unit + ' (minimum ' + item.minStock + ')'
+              (item) =>
+                item.name +
+                ' — ' +
+                item.stock +
+                ' ' +
+                item.unit +
+                ' (minimum ' +
+                item.minStock +
+                ')'
             )
             event.localStock = rows.join('\n') || 'Semua stok memenuhi batas minimum.'
           } catch {

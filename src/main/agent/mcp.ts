@@ -3,31 +3,9 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { getDatabaseSummary, listLowStock } from '../db/repository'
+import { registerTools } from './tools'
 
-function createTools() {
-  const server = new McpServer({ name: 'astrolabe', version: '1.0.0' })
-  const result = (data: unknown) => ({
-    content: [{ type: 'text' as const, text: JSON.stringify(data) }]
-  })
-  server.registerTool(
-    'get_database_summary',
-    {
-      description: 'Jumlah transaksi, selisih, stok, dan persetujuan Kedai Kopi Pagi.'
-    },
-    () => result(getDatabaseSummary())
-  )
-  server.registerTool(
-    'check_low_stock',
-    {
-      description: 'Daftar bahan baku di bawah batas minimum beserta pemasok.'
-    },
-    () => result(listLowStock())
-  )
-  return server
-}
-
-// A per-session capability keeps the read-only tools private to the child process.
+// A per-session capability keeps the tools private to the child process.
 export async function startMcp() {
   const path = '/' + randomUUID()
   const http = createServer(async (req, res) => {
@@ -35,7 +13,8 @@ export async function startMcp() {
       res.writeHead(404).end()
       return
     }
-    const server = createTools()
+    const server = new McpServer({ name: 'astrolabe', version: '1.0.0' })
+    registerTools(server)
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true
