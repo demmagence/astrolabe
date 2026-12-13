@@ -1,8 +1,14 @@
-import { appendFileSync, mkdirSync } from 'fs'
-import { join } from 'path'
-import { app, BrowserWindow, ipcMain, nativeImage, shell } from 'electron'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'fs'
+import { basename, join } from 'path'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
-import { IPC_CHANNELS, type AstrolabeAppInfo, type AstrolabePingResult } from '@shared/ipc'
+import {
+  IPC_CHANNELS,
+  type AstrolabeAppInfo,
+  type AstrolabePingResult,
+  type OpenFileResult,
+  type PickedCsvFile
+} from '@shared/ipc'
 import { closeDatabase, initDatabase } from './db/database'
 import { registerDatabaseIpcHandlers } from './db/ipc'
 import { registerAgent } from './agent/runtime'
@@ -107,6 +113,60 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WINDOW_CLOSE, (event) => {
     BrowserWindow.fromWebContents(event.sender)?.close()
   })
+
+  ipcMain.handle(IPC_CHANNELS.FILES_PICK_CSV, async (event): Promise<PickedCsvFile | null> => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const options: Electron.OpenDialogOptions = {
+      title: 'Impor File CSV / Mutasi Bank',
+      properties: ['openFile'],
+      filters: [
+        { name: 'CSV & Mutasi', extensions: ['csv', 'txt'] },
+        { name: 'Semua File', extensions: ['*'] }
+      ]
+    }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return null
+    }
+
+    const filePath = result.filePaths[0]
+    const stats = statSync(filePath)
+    const bytes = stats.size
+    const sizeLabel =
+      bytes < 1024
+        ? `${bytes} B`
+        : bytes < 1024 * 1024
+          ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+          : `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    const content = readFileSync(filePath, 'utf8').slice(0, 16000)
+
+    return {
+      name: basename(filePath),
+      path: filePath,
+      sizeLabel,
+      content
+    }
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_OPEN_PATH,
+    async (_event, filePath: unknown): Promise<OpenFileResult> => {
+      if (typeof filePath !== 'string' || !filePath.trim()) {
+        return { ok: false, error: 'Lokasi file lokal belum tersedia.' }
+      }
+      if (!existsSync(filePath)) {
+        return { ok: false, error: 'File tidak ditemukan di lokasi penyimpanan lokal.' }
+      }
+      const errorMessage = await shell.openPath(filePath)
+      if (errorMessage) {
+        return { ok: false, error: errorMessage }
+      }
+      return { ok: true }
+    }
+  )
 
   registerDatabaseIpcHandlers()
   registerAgent()

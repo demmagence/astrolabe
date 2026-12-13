@@ -127,6 +127,13 @@ function approveOrders(entry: ApprovalQueueRecord, quantities: Record<string, nu
         .run(JSON.stringify(po.items), po.totalAmount, entry.payload.poId)
       if (!info.changes) throw new Error('Draf sudah berubah.')
     } else repo.createPurchaseOrder({ ...po, status: 'approved' })
+
+    const updateStock = getDatabase().prepare(
+      "UPDATE inventory_items SET stock = stock + ?, updated_at = datetime('now') WHERE id = ?"
+    )
+    for (const item of po.items) {
+      updateStock.run(item.qty, item.skuId)
+    }
   }
   entry.payload.orders = orders
   if (entry.payload.poId) entry.payload.items = orders[0].items
