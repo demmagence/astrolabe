@@ -49,6 +49,8 @@ export const IPC_CHANNELS = {
   WINDOW_MINIMIZE: 'astrolabe:window:minimize',
   WINDOW_MAXIMIZE: 'astrolabe:window:maximize',
   WINDOW_CLOSE: 'astrolabe:window:close',
+  FILES_PICK_CSV: 'astrolabe:files:pick-csv',
+  FILES_OPEN_PATH: 'astrolabe:files:open-path',
 
   HITL_MODE: 'astrolabe:hitl:mode',
   DB_GET_SUMMARY: 'astrolabe:db:summary',
@@ -98,6 +100,23 @@ export interface AstrolabeDbApi {
   resetDemoData: () => Promise<DatabaseSummary>
 }
 
+export interface PickedCsvFile {
+  name: string
+  path: string
+  sizeLabel: string
+  content: string
+}
+
+export interface OpenFileResult {
+  ok: boolean
+  error?: string
+}
+
+export interface AstrolabeFilesApi {
+  pickCsv: () => Promise<PickedCsvFile | null>
+  openPath: (filePath: string) => Promise<OpenFileResult>
+}
+
 export interface AstrolabeApi {
   agent: {
     listModels: () => Promise<AgentModel[]>
@@ -109,5 +128,6 @@ export interface AstrolabeApi {
   minimizeWindow: () => Promise<void>
   toggleMaximizeWindow: () => Promise<void>
   closeWindow: () => Promise<void>
+  files: AstrolabeFilesApi
   db: AstrolabeDbApi
 }

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Package, Plus } from 'lucide-react'
 import type {
   ApprovalQueueRecord,
   ApprovalStatus,
   AuditLogRecord,
   DatabaseSummary,
+  DocumentRecord,
   InventoryItemRecord,
+  PurchaseOrderRecord,
   TransactionRecord
 } from '@shared/db'
 import {
@@ -16,9 +17,11 @@ import {
 } from '@shared/ipc'
 import { ApprovalsPage } from './components/ApprovalsPage'
 import { BookkeepingPage } from './components/BookkeepingPage'
+import { DocumentsPage } from './components/DocumentsPage'
 import { FloatingArtifactPanel } from './components/FloatingArtifactPanel'
 import { FloatingSidebar } from './components/FloatingSidebar'
 import { HomeWelcome } from './components/HomeWelcome'
+import { InventoryPage } from './components/InventoryPage'
 import { LocalInfoModal } from './components/LocalInfoModal'
 import { TaskThreadView } from './components/TaskThreadView'
 import { TwoTierComposer } from './components/TwoTierComposer'
@@ -195,6 +198,8 @@ export default function App() {
   const [approvals, setApprovals] = useState<ApprovalQueueRecord[]>([])
   const [transactions, setTransactions] = useState<TransactionRecord[]>([])
   const [inventory, setInventory] = useState<InventoryItemRecord[]>([])
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>([])
+  const [documents, setDocuments] = useState<DocumentRecord[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([])
   const [workspaceLoading, setWorkspaceLoading] = useState(true)
 
@@ -243,7 +248,7 @@ export default function App() {
       return null
     }
     try {
-      const [info, summary, currentMode, approvalList, txList, invList, auditList] =
+      const [info, summary, currentMode, approvalList, txList, invList, poList, docList, auditList] =
         await Promise.all([
           bridge.getAppInfo(),
           bridge.db.getSummary(),
@@ -251,6 +256,8 @@ export default function App() {
           bridge.db.listApprovals(),
           bridge.db.listTransactions(),
           bridge.db.listInventory(),
+          bridge.db.listPurchaseOrders(),
+          bridge.db.listDocuments(),
           bridge.db.listAuditLogs(30)
         ])
       setAppInfo(info)
@@ -259,6 +266,8 @@ export default function App() {
       setApprovals(approvalList)
       setTransactions(txList)
       setInventory(invList)
+      setPurchaseOrders(poList)
+      setDocuments(docList)
       setAuditLogs(auditList)
       return { approvalList }
     } finally {
@@ -463,7 +472,7 @@ export default function App() {
     if (section === 'home') {
       setActiveSessionId(null)
       setArtifactPanelOpen(false)
-    } else if (section === 'approvals' || section === 'bookkeeping') {
+    } else {
       void loadWorkspaceData().catch(() => {
         // Keep current workspace state if IPC reload fails.
       })
@@ -542,6 +551,74 @@ export default function App() {
     setActiveSessionId(null)
     setArtifactPanelOpen(false)
     setPrompt(`Tinjau dan rekonsiliasi transaksi selisih "${tx.description}" (${tx.id}).`)
+    requestAnimationFrame(() => {
+      composerRef.current?.focus()
+    })
+  }
+
+  const handleDraftPoWithAgent = (items: InventoryItemRecord[]) => {
+    const skuList = items
+      .map((item) => `${item.name} (stok ${item.stock}/${item.minStock} ${item.unit})`)
+      .join(', ')
+    const draftPrompt = `Periksa stok bahan baku yang menipis (${skuList}) dan susun draf Purchase Order ke pemasok terkait.`
+
+    if (agentBusy) {
+      setActiveSection('home')
+      setActiveSessionId(null)
+      setArtifactPanelOpen(false)
+      setPrompt(draftPrompt)
+      requestAnimationFrame(() => {
+        composerRef.current?.focus()
+      })
+      return
+    }
+
+    const title =
+      items.length === 1 ? `Draf PO ${items[0].name.slice(0, 32)}` : 'Draf PO Stok Menipis'
+    const newSessionId = `task-${Date.now()}`
+    const newSession: RecentSession = {
+      id: newSessionId,
+      title,
+      timestampLabel: 'Baru saja',
+      mode,
+      model,
+      status: 'streaming',
+      statusLabel: 'Memproses...',
+      messages: []
+    }
+
+    setRecentSessions((prev) => [newSession, ...prev])
+    setActiveSection('home')
+    setActiveSessionId(newSessionId)
+    setSelectedApprovalId(null)
+    setArtifactPanelOpen(false)
+    void dispatchAgentTurn(newSessionId, draftPrompt, [], model)
+  }
+
+  const handleImportCsvFromDocuments = async () => {
+    const filesApi = window.astrolabe?.files
+    if (!filesApi) {
+      throw new Error('Dialog file native Electron tidak tersedia di lingkungan ini.')
+    }
+    const picked = await filesApi.pickCsv()
+    if (!picked) return
+
+    const attachment: ComposerAttachment = {
+      id: `${Date.now()}-${picked.name}`,
+      name: picked.name,
+      sizeLabel: picked.sizeLabel,
+      content: picked.content
+    }
+
+    setAttachments((prev) => [...prev, attachment])
+    setPrompt((prev) =>
+      prev.trim()
+        ? prev
+        : `Cocokkan mutasi dari ${picked.name} dengan catatan kasir lokal Kedai Kopi Pagi dan laporkan jika ada selisih.`
+    )
+    setActiveSection('home')
+    setActiveSessionId(null)
+    setArtifactPanelOpen(false)
     requestAnimationFrame(() => {
       composerRef.current?.focus()
     })
@@ -811,6 +888,8 @@ export default function App() {
         setApprovals([])
         setTransactions([])
         setInventory([])
+        setPurchaseOrders([])
+        setDocuments([])
         setAuditLogs([])
       }
       try {
@@ -858,62 +937,25 @@ export default function App() {
       )
     }
 
-    const sectionMeta: Record<
-      Exclude<NavSection, 'home' | 'approvals' | 'bookkeeping'>,
-      { title: string; subtitle: string; stat: string; icon: typeof Package }
-    > = {
-      inventory: {
-        title: 'Stok Bahan Baku & Purchase Order',
-        subtitle:
-          'Pemantauan stok minimum SKU dan penyusunan draf Purchase Order ke pemasok.',
-        stat: dbSummary
-          ? `${dbSummary.inventory} SKU · ${dbSummary.lowStock} bahan menipis · ${dbSummary.purchaseOrders} PO`
-          : 'Memuat data inventaris lokal...',
-        icon: Package
-      },
-      documents: {
-        title: 'Arsip Dokumen Lokal',
-        subtitle: 'Laporan Laba Rugi dan dokumen Purchase Order yang terbit dari gerbang persetujuan.',
-        stat: dbSummary ? `${dbSummary.documents} dokumen tersimpan` : 'Memuat arsip dokumen...',
-        icon: FileText
-      }
+    if (activeSection === 'inventory') {
+      return (
+        <InventoryPage
+          inventory={inventory}
+          purchaseOrders={purchaseOrders}
+          approvals={approvals}
+          loading={workspaceLoading}
+          onDraftPoWithAgent={handleDraftPoWithAgent}
+          onReviewApproval={handleReviewApproval}
+        />
+      )
     }
 
-    const meta = sectionMeta[activeSection]
-    const Icon = meta.icon
-
     return (
-      <div className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-[540px] rounded-2xl bg-floating border border-hairline p-6 shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-composer-inner border border-composer-border flex items-center justify-center shrink-0">
-              <Icon className="w-5 h-5 text-brass" />
-            </div>
-            <div>
-              <h2 className="font-display text-[24px] leading-tight font-normal text-ink-primary">
-                {meta.title}
-              </h2>
-              <p className="text-[12.5px] text-teal-light mt-1 font-medium">{meta.stat}</p>
-            </div>
-          </div>
-
-          <p className="text-[13px] leading-relaxed text-ink-secondary">{meta.subtitle}</p>
-
-          <div className="pt-2 border-t border-hairline flex items-center justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                handleSelectSection('home')
-                focusComposer()
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brass hover:bg-brass-hover text-[#141210] text-[12.5px] font-medium transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tugas baru</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <DocumentsPage
+        documents={documents}
+        loading={workspaceLoading}
+        onImportCsv={handleImportCsvFromDocuments}
+      />
     )
   }
 

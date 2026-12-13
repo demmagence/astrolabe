@@ -18,6 +18,10 @@ const astrolabeApi: AstrolabeApi = {
   minimizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
   toggleMaximizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE),
   closeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
+  files: {
+    pickCsv: () => ipcRenderer.invoke(IPC_CHANNELS.FILES_PICK_CSV),
+    openPath: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.FILES_OPEN_PATH, filePath)
+  },
   db: {
     mode: (value) => ipcRenderer.invoke(IPC_CHANNELS.HITL_MODE, value),
     getSummary: () => ipcRenderer.invoke(IPC_CHANNELS.DB_GET_SUMMARY),
