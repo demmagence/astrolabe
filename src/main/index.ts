@@ -1,4 +1,4 @@
-import { writeFileSync } from 'fs'
+import { appendFileSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { app, BrowserWindow, ipcMain, nativeImage, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -6,6 +6,20 @@ import { IPC_CHANNELS, type AstrolabeAppInfo, type AstrolabePingResult } from '@
 import { closeDatabase, initDatabase } from './db/database'
 import { registerDatabaseIpcHandlers } from './db/ipc'
 import { getDatabaseSummary, resetDemoDatabase } from './db/repository'
+
+function logStartup(step: string): void {
+  try {
+    const dir = app.getPath('userData')
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(
+      join(dir, 'startup.log'),
+      `[${new Date().toISOString()}] ${step}\n`,
+      'utf8'
+    )
+  } catch {
+    // ignore logging failure
+  }
+}
 
 function resolveAppIcon() {
   const iconPath = app.isPackaged
@@ -22,7 +36,7 @@ function createMainWindow(): BrowserWindow {
     height: 860,
     minWidth: 1024,
     minHeight: 680,
-    show: false,
+    show: true,
     title: 'Astrolabe',
     backgroundColor: '#141210',
     autoHideMenuBar: true,
@@ -35,8 +49,8 @@ function createMainWindow(): BrowserWindow {
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
+    logStartup(`did-fail-load: ${errorCode} ${errorDescription}`)
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -52,6 +66,7 @@ function createMainWindow(): BrowserWindow {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
+  logStartup('window-created')
   return mainWindow
 }
 
@@ -98,17 +113,16 @@ function registerIpcHandlers(): void {
 const isVerifyDbMode = process.argv.includes('--verify-db')
 
 app.whenReady().then(() => {
+  logStartup(`app-starting electron=${process.versions.electron} node=${process.versions.node}`)
   electronApp.setAppUserModelId('id.astrolabe.desktop')
 
+  logStartup('db-init-start')
   try {
     initDatabase()
+    logStartup('db-init-ok')
   } catch (err) {
     const message = err instanceof Error ? err.stack ?? err.message : String(err)
-    try {
-      writeFileSync(join(app.getPath('userData'), 'startup-error.log'), `${message}\n`, 'utf8')
-    } catch {
-      // ignore logging failure
-    }
+    logStartup(`db-init-error: ${message}`)
   }
 
   if (isVerifyDbMode) {
