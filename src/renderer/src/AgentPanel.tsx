@@ -23,7 +23,11 @@ export function AgentPanel() {
           case 'tool_call_result':
             setTools((previous) => ({
               ...previous,
-              [event.id]: previous[event.id] + (event.success ? ' · Selesai' : ' · Gagal')
+              [event.id]: !event.success
+                ? previous[event.id] + ' · Gagal'
+                : event.summary
+                  ? event.summary + ' · ' + event.ms + ' ms'
+                  : previous[event.id] + ' · Selesai'
             }))
             break
           case 'approval_required':

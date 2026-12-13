@@ -23,6 +23,7 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.1.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "better-sqlite3": "^13.2.0",
+    "csv-parse": "^7.0.3",
     "lucide-react": "^0.460.0",
     "opencode-windows-x64": "1.19.6",
     "zod": "4.6.7"
