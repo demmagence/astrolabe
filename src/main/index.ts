@@ -5,6 +5,7 @@ import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { IPC_CHANNELS, type AstrolabeAppInfo, type AstrolabePingResult } from '@shared/ipc'
 import { closeDatabase, initDatabase } from './db/database'
 import { registerDatabaseIpcHandlers } from './db/ipc'
+import { registerAgent } from './agent/runtime'
 import { getDatabaseSummary, resetDemoDatabase } from './db/repository'
 
 function logStartup(step: string): void {
@@ -108,6 +109,7 @@ function registerIpcHandlers(): void {
   })
 
   registerDatabaseIpcHandlers()
+  registerAgent()
 }
 
 const isVerifyDbMode = process.argv.includes('--verify-db')
