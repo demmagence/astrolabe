@@ -1,36 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AgentModel } from '@shared/ipc'
+import { AVAILABLE_MODELS, type AstrolabeModelId } from '@shared/ipc'
 
 export function AgentPanel() {
-  const [models, setModels] = useState<AgentModel[]>([])
-  const [model, setModel] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [model, setModel] = useState<AstrolabeModelId>(AVAILABLE_MODELS[0])
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [response, setResponse] = useState('')
   const [status, setStatus] = useState('')
   const [tools, setTools] = useState<Record<string, string>>({})
   const output = useRef<HTMLDivElement>(null)
-
-  async function loadModels() {
-    setLoading(true)
-    setStatus('')
-    try {
-      const options = await window.astrolabe.agent.listModels()
-      setModels(options)
-      const preferred = options.find((item) => item.id === 'opencode/deepseek-v4.1-flash-free')
-      setModel(preferred?.id ?? options[0]?.id ?? '')
-      if (!options.length) setStatus('Belum ada model tanpa biaya di katalog.')
-    } catch {
-      setStatus('Katalog model gagal dimuat.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    void loadModels()
-  }, [])
 
   useEffect(
     () =>
@@ -71,7 +49,7 @@ export function AgentPanel() {
       className="flex flex-col gap-3 text-sm"
       onSubmit={async (event) => {
         event.preventDefault()
-        if (busy || !model || !prompt.trim()) return
+        if (busy || !prompt.trim()) return
         setBusy(true)
         setStatus('')
         setResponse('')
@@ -89,19 +67,15 @@ export function AgentPanel() {
         Asisten kedai
         <select
           className="max-w-[70%] bg-composer-inner text-brass p-2 rounded-lg"
-          disabled={busy || !model}
+          disabled={busy}
           value={model}
-          onChange={(event) => setModel(event.target.value)}
+          onChange={(event) => setModel(event.target.value as AstrolabeModelId)}
         >
-          {!model && <option value="">{loading ? 'Memuat model…' : 'Model tidak tersedia'}</option>}
-          {models.map((item) => (
-            <option key={item.id} value={item.id}>{item.label}</option>
+          {AVAILABLE_MODELS.map((name) => (
+            <option key={name}>{name}</option>
           ))}
         </select>
       </label>
-      {!loading && !model && (
-        <button type="button" className="text-brass" onClick={loadModels}>Muat ulang model</button>
-      )}
       <div className="flex gap-2">
         <input
           className="min-w-0 flex-1 bg-composer-inner rounded-lg border border-composer-border p-3"
@@ -114,7 +88,7 @@ export function AgentPanel() {
         />
         <button
           className="rounded-lg px-4 bg-brass text-canvas disabled:opacity-50"
-          disabled={busy || !model || !prompt.trim()}
+          disabled={busy || !prompt.trim()}
         >
           {busy ? 'Memproses…' : 'Kirim'}
         </button>

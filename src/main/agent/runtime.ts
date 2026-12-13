@@ -1,7 +1,5 @@
 import { app, ipcMain } from 'electron'
-import { execFile, spawn } from 'node:child_process'
-import { promisify } from 'node:util'
-import { z } from 'zod'
+import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -18,7 +16,8 @@ import {
   type SessionUpdate
 } from '@agentclientprotocol/sdk'
 import {
-  type AgentModel,
+  AVAILABLE_MODELS,
+  type AstrolabeModelId,
   IPC_CHANNELS,
   type AgentEvent,
   type AgentRequest
@@ -31,35 +30,12 @@ function agentBinary() {
   return join(root, 'node_modules', 'opencode-windows-x64', 'bin', 'opencode.exe')
 }
 
-const zeroCostModel = z.object({
-  providerID: z.literal('opencode'),
-  id: z.string().min(1),
-  name: z.string().min(1),
-  cost: z.object({ input: z.literal(0), output: z.literal(0) })
-})
-
-async function readCatalog(): Promise<AgentModel[]> {
-  const { stdout } = await promisify(execFile)(agentBinary(), ['models', 'opencode', '--verbose'], {
-    windowsHide: true,
-    timeout: 20000,
-    maxBuffer: 32 * 1024 * 1024
-  })
-  const models: AgentModel[] = []
-  // Each provider/model line precedes a JSON object. Only expose the ID and label to IPC.
-  for (const block of stdout.split(/^[^\s{}]+\/[^\s]+\r?$/m).slice(1)) {
-    let entry: unknown
-    try {
-      entry = JSON.parse(block)
-    } catch {
-      continue
-    }
-    const parsed = zeroCostModel.safeParse(entry)
-    if (!parsed.success) continue
-    const { providerID, id, name } = parsed.data
-    const label = name.replace(/\s*[(]?free[)]?$/i, '').trim()
-    models.push({ id: providerID + '/' + id, label })
-  }
-  return models
+const runtimeModels: Record<AstrolabeModelId, string> = {
+  'DeepSeek V4.1 Flash': 'opencode/deepseek-v4.1-flash-free',
+  'MiniMax M3.1 Flash': 'opencode/minimax-m3.1-flash-free',
+  'GLM-5.3 Flash': 'opencode/glm-5.3-flash-free',
+  'Nemotron 3.5 Super VL': 'opencode/nemotron-3.5-super-vl-free',
+  'MiMo-V2.6 Flash': 'opencode/mimo-v2.6-flash-free'
 }
 
 type Emit = (event: AgentEvent) => void
@@ -132,7 +108,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
         OPENCODE_DISABLE_AUTOUPDATE: 'true',
         OPENCODE_CONFIG_CONTENT: JSON.stringify({
           enabled_providers: ['opencode'],
-          small_model: request.model,
+          small_model: runtimeModels[request.model],
           permission: { '*': 'deny', 'astrolabe_*': 'allow' },
           share: 'disabled'
         })
@@ -161,7 +137,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
       if (/usage limit reached|quota exceeded|rate limit/i.test(line)) {
         providerError = 'Batas pemakaian model tercapai. Coba lagi nanti.'
       } else if (/no active plan|insufficient (balance|credits)|wallet balance/i.test(line)) {
-        providerError = 'Akses model memerlukan paket aktif atau saldo yang cukup.'
+        providerError = 'Model tidak dapat diakses. Pilih model lain.'
       }
       if (providerError) stop()
     })
@@ -185,7 +161,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
         option?.type === 'select'
           ? option.options.flatMap((item) => ('options' in item ? item.options : [item]))
           : []
-      const match = choices.find((item) => item.value === request.model)
+      const match = choices.find((item) => item.value === runtimeModels[request.model])
       if (!match) {
         emit({ type: 'error', message: 'Model ini belum tersedia. Pilih model lain.' })
         return
@@ -225,19 +201,9 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
 }
 
 export function registerAgent() {
-  let catalog: AgentModel[] = []
-  let loading: Promise<AgentModel[]> | undefined
-  ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, async () => {
-    try {
-      loading ??= readCatalog()
-      catalog = await loading
-      return catalog
-    } catch {
-      throw new Error('Katalog model gagal dimuat.')
-    } finally {
-      loading = undefined
-    }
-  })
+  ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, () =>
+    AVAILABLE_MODELS.map((id) => ({ id, label: id }))
+  )
   let active: AbortController | undefined
   let quitting = false
   app.on('before-quit', (event) => {
@@ -252,7 +218,8 @@ export function registerAgent() {
       if (
         senderFrame !== sender.mainFrame ||
         active ||
-        !catalog.some((item) => item.id === request?.model) ||
+        typeof request?.model !== 'string' ||
+        !Object.hasOwn(runtimeModels, request.model) ||
         typeof request.prompt !== 'string' ||
         !request.prompt.trim() ||
         request.prompt.length > 16000

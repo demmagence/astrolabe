@@ -17,13 +17,23 @@ import type {
   UpsertTransactionInput
 } from './db'
 
+export const AVAILABLE_MODELS = [
+  'DeepSeek V4.1 Flash',
+  'MiniMax M3.1 Flash',
+  'GLM-5.3 Flash',
+  'Nemotron 3.5 Super VL',
+  'MiMo-V2.6 Flash'
+] as const
+
+export type AstrolabeModelId = (typeof AVAILABLE_MODELS)[number]
+
 export interface AgentModel {
-  id: string
-  label: string
+  id: AstrolabeModelId
+  label: AstrolabeModelId
 }
 
 export interface AgentRequest {
-  model: string
+  model: AstrolabeModelId
   prompt: string
 }
 
