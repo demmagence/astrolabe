@@ -1,5 +1,7 @@
 import { app, ipcMain } from 'electron'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import { z } from 'zod'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -16,21 +18,49 @@ import {
   type SessionUpdate
 } from '@agentclientprotocol/sdk'
 import {
-  AVAILABLE_MODELS,
+  type AgentModel,
   IPC_CHANNELS,
   type AgentEvent,
-  type AgentRequest,
-  type AstrolabeModelId
+  type AgentRequest
 } from '@shared/ipc'
 import { startMcp } from './mcp'
 import { listLowStock } from '../db/repository'
 
-const models: Record<AstrolabeModelId, string> = {
-  'DeepSeek V4.1 Flash': 'deepseek-v4.1-flash',
-  'MiniMax M3.1 Flash': 'minimax-m3.1-flash',
-  'GLM-5.3 Flash': 'glm-5.3-flash',
-  'Nemotron 3.5 Super VL': 'nemotron-3.5-super-vl',
-  'MiMo-V2.6 Flash': 'mimo-v2.6-flash'
+function agentBinary() {
+  const root = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : app.getAppPath()
+  return join(root, 'node_modules', 'opencode-windows-x64', 'bin', 'opencode.exe')
+}
+
+const zeroCostModel = z.object({
+  providerID: z.string().min(1),
+  id: z.string().min(1),
+  name: z.string().min(1),
+  cost: z.object({ input: z.literal(0), output: z.literal(0) })
+})
+
+async function readCatalog(): Promise<AgentModel[]> {
+  const { stdout } = await promisify(execFile)(agentBinary(), ['models', '--verbose'], {
+    windowsHide: true,
+    timeout: 20000,
+    maxBuffer: 32 * 1024 * 1024
+  })
+  const models: AgentModel[] = []
+  // Each provider/model line precedes a JSON object. Only expose the ID and label to IPC.
+  for (const block of stdout.split(/^[^\s{}]+\/[^\s]+\r?$/m).slice(1)) {
+    let entry: unknown
+    try {
+      entry = JSON.parse(block)
+    } catch {
+      continue
+    }
+    const parsed = zeroCostModel.safeParse(entry)
+    if (!parsed.success) continue
+    const { providerID, id, name } = parsed.data
+    const label = name.replace(/\s*[(]?free[)]?$/i, '').trim()
+    const suffix = providerID === 'opencode' ? '' : ' · ' + providerID
+    models.push({ id: providerID + '/' + id, label: label + suffix })
+  }
+  return models
 }
 
 type Emit = (event: AgentEvent) => void
@@ -92,18 +122,17 @@ function streamUpdates(emit: Emit, pause: () => void) {
 async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) {
   const cwd = join(app.getPath('userData'), 'agent')
   mkdirSync(cwd, { recursive: true })
-  const root = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : app.getAppPath()
-  const binary = join(root, 'node_modules', 'opencode-windows-x64', 'bin', 'opencode.exe')
   const mcp = await startMcp()
   try {
     signal.throwIfAborted()
-    const child = spawn(binary, ['acp', '--print-logs', '--log-level', 'ERROR'], {
+    const child = spawn(agentBinary(), ['acp', '--print-logs', '--log-level', 'ERROR'], {
       cwd,
       windowsHide: true,
       env: {
         ...process.env,
         OPENCODE_DISABLE_AUTOUPDATE: 'true',
         OPENCODE_CONFIG_CONTENT: JSON.stringify({
+          small_model: request.model,
           permission: { '*': 'deny', 'astrolabe_*': 'allow' },
           share: 'disabled'
         })
@@ -156,10 +185,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
         option?.type === 'select'
           ? option.options.flatMap((item) => ('options' in item ? item.options : [item]))
           : []
-      const slug = models[request.model]
-      const match =
-        choices.find((item) => item.value === 'opencode/' + slug + '-free') ??
-        choices.find((item) => item.value.endsWith('/' + slug))
+      const match = choices.find((item) => item.value === request.model)
       if (!match) {
         emit({ type: 'error', message: 'Model ini belum tersedia. Pilih model lain.' })
         return
@@ -199,6 +225,19 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
 }
 
 export function registerAgent() {
+  let catalog: AgentModel[] = []
+  let loading: Promise<AgentModel[]> | undefined
+  ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, async () => {
+    try {
+      loading ??= readCatalog()
+      catalog = await loading
+      return catalog
+    } catch {
+      throw new Error('Katalog model gagal dimuat.')
+    } finally {
+      loading = undefined
+    }
+  })
   let active: AbortController | undefined
   let quitting = false
   app.on('before-quit', (event) => {
@@ -213,7 +252,7 @@ export function registerAgent() {
       if (
         senderFrame !== sender.mainFrame ||
         active ||
-        !AVAILABLE_MODELS.includes(request?.model) ||
+        !catalog.some((item) => item.id === request?.model) ||
         typeof request.prompt !== 'string' ||
         !request.prompt.trim() ||
         request.prompt.length > 16000

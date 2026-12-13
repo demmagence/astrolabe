@@ -13,6 +13,7 @@ import { IPC_CHANNELS, type AstrolabeApi } from '@shared/ipc'
 
 const astrolabeApi: AstrolabeApi = {
   agent: {
+    listModels: () => ipcRenderer.invoke(IPC_CHANNELS.AGENT_MODELS),
     prompt: (request) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_PROMPT, request),
     subscribe: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, data: Parameters<typeof callback>[0]) =>

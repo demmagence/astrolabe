@@ -17,18 +17,13 @@ import type {
   UpsertTransactionInput
 } from './db'
 
-export const AVAILABLE_MODELS = [
-  'DeepSeek V4.1 Flash',
-  'MiniMax M3.1 Flash',
-  'GLM-5.3 Flash',
-  'Nemotron 3.5 Super VL',
-  'MiMo-V2.6 Flash'
-] as const
-
-export type AstrolabeModelId = (typeof AVAILABLE_MODELS)[number]
+export interface AgentModel {
+  id: string
+  label: string
+}
 
 export interface AgentRequest {
-  model: AstrolabeModelId
+  model: string
   prompt: string
 }
 
@@ -43,6 +38,7 @@ export type AgentEvent =
 export type HitlMode = 'ask' | 'read_only'
 
 export const IPC_CHANNELS = {
+  AGENT_MODELS: 'astrolabe:agent:models',
   AGENT_PROMPT: 'astrolabe:agent:prompt',
   AGENT_EVENT: 'astrolabe:agent:event',
   APP_INFO: 'astrolabe:app:info',
@@ -121,6 +117,7 @@ export interface AstrolabeDbApi {
 
 export interface AstrolabeApi {
   agent: {
+    listModels: () => Promise<AgentModel[]>
     prompt: (request: AgentRequest) => Promise<void>
     subscribe: (callback: (event: AgentEvent) => void) => () => void
   }
