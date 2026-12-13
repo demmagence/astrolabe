@@ -1,0 +1,32 @@
+appId: id.astrolabe.desktop
+productName: Astrolabe
+copyright: Copyright © 2026 Astrolabe
+directories:
+  buildResources: build
+  output: dist
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,postcss.config.js,tailwind.config.js}'
+  - 'out/**'
+  - 'resources/**'
+asarUnpack:
+  - resources/**
+win:
+  executableName: Astrolabe
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  artifactName: Astrolabe-Setup-${version}.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Astrolabe
+  uninstallDisplayName: Astrolabe
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+npmRebuild: false

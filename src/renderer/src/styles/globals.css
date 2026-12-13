@@ -1,0 +1,79 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-canvas: #141210;
+  --bg-floating: #1b1815;
+  --bg-composer-shell: #181512;
+  --bg-composer-inner: #231f1b;
+  --bg-hover: rgba(244, 239, 228, 0.055);
+  --bg-active: #27221d;
+  --border-hairline: #2b251f;
+  --border-composer: #362f28;
+  --ink-primary: #f4efe4;
+  --ink-secondary: #b9b0a4;
+  --ink-muted: #7c7368;
+  --brass: #d09b48;
+  --brass-hover: #dfb062;
+  --teal-slate: #2f5250;
+  --teal-light: #6fa6a2;
+  --danger: #d07a6b;
+  --font-display: 'Newsreader Variable', Newsreader, Georgia, serif;
+  --font-body: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.canvas-dots {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(244, 239, 228, 0.11) 1px, transparent 1px);
+  background-size: 16px 16px;
+  opacity: 0.42;
+  -webkit-mask-image: radial-gradient(
+    ellipse 64% 62% at 54% 48%,
+    transparent 24%,
+    rgba(0, 0, 0, 0.85) 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 64% 62% at 54% 48%,
+    transparent 24%,
+    rgba(0, 0, 0, 0.85) 100%
+  );
+  z-index: 0;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2e2822;
+  border-radius: 999px;
+}
