@@ -27,9 +27,30 @@ export const AVAILABLE_MODELS = [
 
 export type AstrolabeModelId = (typeof AVAILABLE_MODELS)[number]
 
+export interface AgentModel {
+  id: AstrolabeModelId
+  label: AstrolabeModelId
+}
+
+export interface AgentRequest {
+  model: AstrolabeModelId
+  prompt: string
+}
+
+export type AgentEvent =
+  | { type: 'token'; text: string }
+  | { type: 'tool_call_start'; id: string; title: string }
+  | { type: 'tool_call_result'; id: string; success: boolean }
+  | { type: 'approval_required'; id: string; approvalId?: string }
+  | { type: 'done' }
+  | { type: 'error'; message: string; localStock?: string }
+
 export type HitlMode = 'ask' | 'read_only'
 
 export const IPC_CHANNELS = {
+  AGENT_MODELS: 'astrolabe:agent:models',
+  AGENT_PROMPT: 'astrolabe:agent:prompt',
+  AGENT_EVENT: 'astrolabe:agent:event',
   APP_INFO: 'astrolabe:app:info',
   APP_PING: 'astrolabe:app:ping',
   WINDOW_MINIMIZE: 'astrolabe:window:minimize',
@@ -105,6 +126,11 @@ export interface AstrolabeDbApi {
 }
 
 export interface AstrolabeApi {
+  agent: {
+    listModels: () => Promise<AgentModel[]>
+    prompt: (request: AgentRequest) => Promise<void>
+    subscribe: (callback: (event: AgentEvent) => void) => () => void
+  }
   getAppInfo: () => Promise<AstrolabeAppInfo>
   ping: () => Promise<AstrolabePingResult>
   minimizeWindow: () => Promise<void>

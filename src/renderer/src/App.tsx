@@ -3,6 +3,7 @@ import { ShieldCheck, CheckCircle2, Database, RotateCcw } from 'lucide-react'
 import type { DatabaseSummary } from '@shared/db'
 import type { AstrolabeAppInfo } from '@shared/ipc'
 import astrolabeLogo from './assets/astrolabe-logo.png'
+import { AgentPanel } from './AgentPanel'
 
 interface BridgeStatus {
   info: AstrolabeAppInfo | null
@@ -68,7 +69,7 @@ export default function App() {
     <main className="relative h-screen w-screen overflow-hidden flex items-center justify-center bg-canvas text-ink-primary">
       <div className="canvas-dots" />
 
-      <section className="relative z-10 w-full max-w-[560px] mx-6 rounded-2xl bg-floating border border-hairline p-7 shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col gap-4">
+      <section className="relative z-10 w-full max-w-[560px] max-h-[94vh] overflow-auto mx-6 rounded-2xl bg-floating border border-hairline p-7 shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col gap-4">
         <div className="flex items-center gap-3.5">
           <img
             src={astrolabeLogo}
@@ -85,6 +86,7 @@ export default function App() {
           </div>
         </div>
 
+        <AgentPanel />
         <div className="rounded-xl bg-composer-inner border border-composer-border p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between text-[12.5px]">
             <span className="inline-flex items-center gap-2 text-ink-secondary">

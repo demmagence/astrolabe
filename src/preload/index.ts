@@ -12,6 +12,16 @@ import type {
 import { IPC_CHANNELS, type AstrolabeApi } from '@shared/ipc'
 
 const astrolabeApi: AstrolabeApi = {
+  agent: {
+    listModels: () => ipcRenderer.invoke(IPC_CHANNELS.AGENT_MODELS),
+    prompt: (request) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_PROMPT, request),
+    subscribe: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, data: Parameters<typeof callback>[0]) =>
+        callback(data)
+      ipcRenderer.on(IPC_CHANNELS.AGENT_EVENT, listener)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.AGENT_EVENT, listener)
+    }
+  },
   getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_INFO),
   ping: () => ipcRenderer.invoke(IPC_CHANNELS.APP_PING),
   minimizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
