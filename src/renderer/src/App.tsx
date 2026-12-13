@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, FileText, Package, Plus, ShieldCheck } from 'lucide-react'
+import { FileText, Package, Plus } from 'lucide-react'
 import type {
   ApprovalQueueRecord,
   ApprovalStatus,
+  AuditLogRecord,
   DatabaseSummary,
   InventoryItemRecord,
   TransactionRecord
@@ -13,7 +14,8 @@ import {
   type AstrolabeModelId,
   type HitlMode
 } from '@shared/ipc'
-import { AgentPanel } from './AgentPanel'
+import { ApprovalsPage } from './components/ApprovalsPage'
+import { BookkeepingPage } from './components/BookkeepingPage'
 import { FloatingArtifactPanel } from './components/FloatingArtifactPanel'
 import { FloatingSidebar } from './components/FloatingSidebar'
 import { HomeWelcome } from './components/HomeWelcome'
@@ -127,150 +129,6 @@ const INITIAL_SESSIONS: RecentSession[] = [
   }
 ]
 
-const FALLBACK_TRANSACTIONS: TransactionRecord[] = [
-  {
-    id: 'TRX-101',
-    txDate: '12 Des',
-    description: 'Penjualan QRIS Shift Pagi',
-    source: 'QRIS BCA',
-    amount: 6850000,
-    status: 'matched',
-    note: 'Cocok dengan kasir',
-    createdAt: ''
-  },
-  {
-    id: 'TRX-102',
-    txDate: '12 Des',
-    description: 'Penjualan QRIS Shift Sore',
-    source: 'QRIS BCA',
-    amount: 7420000,
-    status: 'matched',
-    note: 'Cocok dengan kasir',
-    createdAt: ''
-  },
-  {
-    id: 'TRX-103',
-    txDate: '12 Des',
-    description: 'Settlement QRIS Tertunda (#44)',
-    source: 'Mutasi Bank',
-    amount: 485000,
-    status: 'discrepancy',
-    note: 'Belum masuk mutasi H+0',
-    createdAt: ''
-  },
-  {
-    id: 'TRX-104',
-    txDate: '12 Des',
-    description: 'Belanja Es Batu & Cup Darurat',
-    source: 'Kas Tunai',
-    amount: -120000,
-    status: 'discrepancy',
-    note: 'Struk belum tercatat',
-    createdAt: ''
-  },
-  {
-    id: 'TRX-105',
-    txDate: '11 Des',
-    description: 'Penjualan Tunai & GoFood',
-    source: 'POS Lokal',
-    amount: 4180000,
-    status: 'matched',
-    note: 'Cocok dengan setor tunai',
-    createdAt: ''
-  }
-]
-
-const FALLBACK_INVENTORY: InventoryItemRecord[] = [
-  {
-    id: 'SKU-01',
-    name: 'Biji Kopi Arabika Gayo (1 kg)',
-    stock: 3,
-    minStock: 10,
-    unit: 'kg',
-    unitPrice: 185000,
-    supplierId: 'SUP-01',
-    supplierName: 'PT Roastery Nusantara',
-    defaultOrderQty: 12,
-    updatedAt: ''
-  },
-  {
-    id: 'SKU-02',
-    name: 'Susu UHT Barista (1 L)',
-    stock: 8,
-    minStock: 24,
-    unit: 'karton',
-    unitPrice: 21500,
-    supplierId: 'SUP-02',
-    supplierName: 'CV Dairy Segar',
-    defaultOrderQty: 24,
-    updatedAt: ''
-  },
-  {
-    id: 'SKU-03',
-    name: 'Sirup Gula Aren Cair (1 L)',
-    stock: 14,
-    minStock: 8,
-    unit: 'botol',
-    unitPrice: 48000,
-    supplierId: 'SUP-03',
-    supplierName: 'UD Gula Nusantara',
-    defaultOrderQty: 0,
-    updatedAt: ''
-  },
-  {
-    id: 'SKU-04',
-    name: 'Gelas Cup 12oz (pack 50)',
-    stock: 19,
-    minStock: 10,
-    unit: 'pack',
-    unitPrice: 32000,
-    supplierId: 'SUP-04',
-    supplierName: 'CV Kemasan Prima',
-    defaultOrderQty: 0,
-    updatedAt: ''
-  }
-]
-
-const FALLBACK_APPROVALS: ApprovalQueueRecord[] = [
-  {
-    id: 'APR-01',
-    taskId: 'task-reconcile',
-    title: 'Rekonsiliasi QRIS Desember',
-    actionType: 'reconciliation',
-    payload: {
-      matchedTotal: 18450000,
-      discrepancyIds: ['TRX-103', 'TRX-104'],
-      outputDocumentTitle: 'Laporan_Laba_Rugi_Des2026.pdf'
-    },
-    summary:
-      'Sebesar Rp18.450.000 sudah cocok penuh dengan rekap kasir. Ditemukan 2 selisih yang perlu persetujuanmu sebelum jurnal diperbarui dan Laporan Laba Rugi diterbitkan.',
-    status: 'pending_approval',
-    revisionNote: null,
-    createdAt: '',
-    resolvedAt: null
-  },
-  {
-    id: 'APR-02',
-    taskId: 'task-po',
-    title: 'Draf PO Kopi & Susu Barista',
-    actionType: 'purchase_order',
-    payload: {
-      poId: 'PO-01',
-      poNumber: 'PO-2026-1213',
-      items: [
-        { skuId: 'SKU-01', name: 'Biji Kopi Arabika Gayo (1 kg)', unit: 'kg', qty: 12, unitPrice: 185000 },
-        { skuId: 'SKU-02', name: 'Susu UHT Barista (1 L)', unit: 'karton', qty: 24, unitPrice: 21500 }
-      ]
-    },
-    summary:
-      'Ditemukan 2 bahan baku kritis menjelang akhir pekan. Draf Purchase Order sudah siap di panel kanan—kamu bisa mengubah jumlahnya sebelum menyetujui.',
-    status: 'pending_approval',
-    revisionNote: null,
-    createdAt: '',
-    resolvedAt: null
-  }
-]
-
 function loadStoredSessions(): RecentSession[] {
   try {
     const raw = window.localStorage.getItem(RECENTS_STORAGE_KEY)
@@ -334,16 +192,17 @@ export default function App() {
 
   const [appInfo, setAppInfo] = useState<AstrolabeAppInfo | null>(null)
   const [dbSummary, setDbSummary] = useState<DatabaseSummary | null>(null)
-  const [approvals, setApprovals] = useState<ApprovalQueueRecord[]>(FALLBACK_APPROVALS)
-  const [transactions, setTransactions] = useState<TransactionRecord[]>(FALLBACK_TRANSACTIONS)
-  const [inventory, setInventory] = useState<InventoryItemRecord[]>(FALLBACK_INVENTORY)
+  const [approvals, setApprovals] = useState<ApprovalQueueRecord[]>([])
+  const [transactions, setTransactions] = useState<TransactionRecord[]>([])
+  const [inventory, setInventory] = useState<InventoryItemRecord[]>([])
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([])
+  const [workspaceLoading, setWorkspaceLoading] = useState(true)
 
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | null>(null)
   const [artifactPanelOpen, setArtifactPanelOpen] = useState(false)
   const [resolvingApproval, setResolvingApproval] = useState(false)
   const [agentBusy, setAgentBusy] = useState(false)
 
-  const [resetVersion, setResetVersion] = useState(0)
   const [resettingDemo, setResettingDemo] = useState(false)
   const [localInfoOpen, setLocalInfoOpen] = useState(false)
 
@@ -379,22 +238,32 @@ export default function App() {
 
   const loadWorkspaceData = useCallback(async () => {
     const bridge = window.astrolabe
-    if (!bridge) return null
-    const [info, summary, currentMode, approvalList, txList, invList] = await Promise.all([
-      bridge.getAppInfo(),
-      bridge.db.getSummary(),
-      bridge.db.mode(),
-      bridge.db.listApprovals(),
-      bridge.db.listTransactions(),
-      bridge.db.listInventory()
-    ])
-    setAppInfo(info)
-    setDbSummary(summary)
-    setMode(currentMode)
-    setApprovals(approvalList)
-    setTransactions(txList)
-    setInventory(invList)
-    return { approvalList }
+    if (!bridge) {
+      setWorkspaceLoading(false)
+      return null
+    }
+    try {
+      const [info, summary, currentMode, approvalList, txList, invList, auditList] =
+        await Promise.all([
+          bridge.getAppInfo(),
+          bridge.db.getSummary(),
+          bridge.db.mode(),
+          bridge.db.listApprovals(),
+          bridge.db.listTransactions(),
+          bridge.db.listInventory(),
+          bridge.db.listAuditLogs(30)
+        ])
+      setAppInfo(info)
+      setDbSummary(summary)
+      setMode(currentMode)
+      setApprovals(approvalList)
+      setTransactions(txList)
+      setInventory(invList)
+      setAuditLogs(auditList)
+      return { approvalList }
+    } finally {
+      setWorkspaceLoading(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -594,7 +463,88 @@ export default function App() {
     if (section === 'home') {
       setActiveSessionId(null)
       setArtifactPanelOpen(false)
+    } else if (section === 'approvals' || section === 'bookkeeping') {
+      void loadWorkspaceData().catch(() => {
+        // Keep current workspace state if IPC reload fails.
+      })
     }
+  }
+
+  const handleReviewApproval = (approval: ApprovalQueueRecord) => {
+    const existingSession = recentSessions.find(
+      (session) => session.id === approval.taskId || session.approvalId === approval.id
+    )
+
+    let targetSessionId = existingSession?.id
+    if (!targetSessionId) {
+      targetSessionId = approval.taskId || `task-${approval.id.toLowerCase()}`
+      const newSession: RecentSession = {
+        id: targetSessionId,
+        approvalId: approval.id,
+        artifactType: approval.actionType,
+        title: approval.title,
+        timestampLabel: 'Baru saja',
+        mode,
+        model,
+        status: approval.status === 'pending_approval' ? 'pending_approval' : approval.status,
+        statusLabel:
+          approval.status === 'pending_approval'
+            ? 'Menunggu persetujuan'
+            : decisionStatusLabel(approval.status),
+        messages: [
+          {
+            id: `msg-apr-${approval.id}`,
+            role: 'assistant',
+            content: approval.summary,
+            toolCalls: [
+              {
+                id: `tc-apr-${approval.id}`,
+                title: approval.title,
+                status: approval.status === 'pending_approval' ? 'waiting_hitl' : 'completed',
+                approvalId: approval.id,
+                summary:
+                  approval.status === 'pending_approval'
+                    ? 'Menunggu persetujuan pemilik di panel kanan'
+                    : decisionStatusLabel(approval.status)
+              }
+            ],
+            createdAt: 'Baru saja'
+          }
+        ]
+      }
+      setRecentSessions((prev) => [newSession, ...prev])
+    }
+
+    setActiveSection('home')
+    setActiveSessionId(targetSessionId)
+    setSelectedApprovalId(approval.id)
+    setArtifactPanelOpen(true)
+  }
+
+  const handleReviewDiscrepancy = (tx: TransactionRecord) => {
+    const pendingReconcile = approvals.find((item) => {
+      if (item.actionType !== 'reconciliation' || item.status !== 'pending_approval') return false
+      const ids = Array.isArray(item.payload?.discrepancyIds) ? item.payload.discrepancyIds : []
+      return ids.includes(tx.id)
+    })
+    const fallbackReconcile =
+      pendingReconcile ??
+      approvals.find(
+        (item) => item.actionType === 'reconciliation' && item.status === 'pending_approval'
+      )
+
+    if (fallbackReconcile) {
+      handleReviewApproval(fallbackReconcile)
+      return
+    }
+
+    setActiveSection('home')
+    setActiveSessionId(null)
+    setArtifactPanelOpen(false)
+    setPrompt(`Tinjau dan rekonsiliasi transaksi selisih "${tx.description}" (${tx.id}).`)
+    requestAnimationFrame(() => {
+      composerRef.current?.focus()
+    })
   }
 
   const handleSelectSession = (sessionId: string) => {
@@ -794,7 +744,6 @@ export default function App() {
       if (window.astrolabe?.db) {
         resolved = await window.astrolabe.db.resolveApproval(id, decision, revisionNote, quantities)
         await loadWorkspaceData()
-        setResetVersion((v) => v + 1)
       } else {
         setApprovals((prev) =>
           prev.map((item) =>
@@ -858,11 +807,11 @@ export default function App() {
       if (window.astrolabe?.db) {
         await window.astrolabe.db.resetDemoData()
         await loadWorkspaceData()
-        setResetVersion((v) => v + 1)
       } else {
-        setApprovals(FALLBACK_APPROVALS)
-        setTransactions(FALLBACK_TRANSACTIONS)
-        setInventory(FALLBACK_INVENTORY)
+        setApprovals([])
+        setTransactions([])
+        setInventory([])
+        setAuditLogs([])
       }
       try {
         window.localStorage.removeItem(RECENTS_STORAGE_KEY)
@@ -886,68 +835,46 @@ export default function App() {
 
     if (activeSection === 'approvals') {
       return (
-        <div className="flex-1 flex items-center justify-center p-6 overflow-hidden">
-          <div className="w-full max-w-[680px] max-h-[90vh] overflow-y-auto rounded-2xl bg-floating border border-hairline p-6 shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col gap-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-composer-inner border border-composer-border flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5 text-brass" />
-                </div>
-                <div>
-                  <h2 className="font-display text-[24px] leading-tight font-normal text-ink-primary">
-                    Persetujuan Pemilik
-                  </h2>
-                  <p className="text-[12.5px] text-teal-light mt-1 font-medium">
-                    {pendingApprovalsCount} antrean menunggu ditinjau
-                  </p>
-                </div>
-              </div>
+        <ApprovalsPage
+          approvals={approvals}
+          auditLogs={auditLogs}
+          loading={workspaceLoading}
+          onReviewApproval={handleReviewApproval}
+          onStartNewTask={() => {
+            handleSelectSection('home')
+            focusComposer()
+          }}
+        />
+      )
+    }
 
-              <button
-                type="button"
-                onClick={() => {
-                  handleSelectSection('home')
-                  focusComposer()
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brass hover:bg-brass-hover text-[#141210] text-[12.5px] font-medium transition-colors shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tugas baru</span>
-              </button>
-            </div>
-
-            <AgentPanel key={resetVersion} onSummary={(db) => setDbSummary(db)} />
-          </div>
-        </div>
+    if (activeSection === 'bookkeeping') {
+      return (
+        <BookkeepingPage
+          transactions={transactions}
+          loading={workspaceLoading}
+          onReviewDiscrepancy={handleReviewDiscrepancy}
+        />
       )
     }
 
     const sectionMeta: Record<
-      Exclude<NavSection, 'home' | 'approvals'>,
-      { title: string; subtitle: string; stat: string; icon: typeof ShieldCheck }
+      Exclude<NavSection, 'home' | 'approvals' | 'bookkeeping'>,
+      { title: string; subtitle: string; stat: string; icon: typeof Package }
     > = {
-      bookkeeping: {
-        title: 'Pembukuan & Rekonsiliasi QRIS',
-        subtitle:
-          'Ringkasan catatan kasir lokal dan pencocokan mutasi QRIS untuk Kedai Kopi Pagi.',
-        stat: dbSummary
-          ? `${dbSummary.transactions} pos transaksi · ${dbSummary.discrepancies} selisih`
-          : '5 pos transaksi · 2 selisih',
-        icon: BookOpen
-      },
       inventory: {
         title: 'Stok Bahan Baku & Purchase Order',
         subtitle:
           'Pemantauan stok minimum SKU dan penyusunan draf Purchase Order ke pemasok.',
         stat: dbSummary
           ? `${dbSummary.inventory} SKU · ${dbSummary.lowStock} bahan menipis · ${dbSummary.purchaseOrders} PO`
-          : '4 SKU · 2 bahan menipis · 1 PO',
+          : 'Memuat data inventaris lokal...',
         icon: Package
       },
       documents: {
         title: 'Arsip Dokumen Lokal',
         subtitle: 'Laporan Laba Rugi dan dokumen Purchase Order yang terbit dari gerbang persetujuan.',
-        stat: dbSummary ? `${dbSummary.documents} dokumen tersimpan` : '1 dokumen tersimpan',
+        stat: dbSummary ? `${dbSummary.documents} dokumen tersimpan` : 'Memuat arsip dokumen...',
         icon: FileText
       }
     }

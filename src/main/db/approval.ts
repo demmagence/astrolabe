@@ -176,7 +176,8 @@ export async function decide(
                 row.registerAmount ?? (row.status === 'matched' ? row.amount : undefined)
               if (!tx || (expected !== undefined && tx.amount !== expected))
                 throw new Error('Transaksi sudah berubah.')
-              repo.updateTransactionStatus(tx.id, row.status, 'Rekonsiliasi ' + id)
+              const nextStatus = entry.payload.report ? row.status : 'matched'
+              repo.updateTransactionStatus(tx.id, nextStatus, 'Rekonsiliasi ' + id)
             }
           }
           if (pdf && draft) {
