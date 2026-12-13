@@ -32,14 +32,14 @@ function agentBinary() {
 }
 
 const zeroCostModel = z.object({
-  providerID: z.string().min(1),
+  providerID: z.literal('opencode'),
   id: z.string().min(1),
   name: z.string().min(1),
   cost: z.object({ input: z.literal(0), output: z.literal(0) })
 })
 
 async function readCatalog(): Promise<AgentModel[]> {
-  const { stdout } = await promisify(execFile)(agentBinary(), ['models', '--verbose'], {
+  const { stdout } = await promisify(execFile)(agentBinary(), ['models', 'opencode', '--verbose'], {
     windowsHide: true,
     timeout: 20000,
     maxBuffer: 32 * 1024 * 1024
@@ -57,8 +57,7 @@ async function readCatalog(): Promise<AgentModel[]> {
     if (!parsed.success) continue
     const { providerID, id, name } = parsed.data
     const label = name.replace(/\s*[(]?free[)]?$/i, '').trim()
-    const suffix = providerID === 'opencode' ? '' : ' · ' + providerID
-    models.push({ id: providerID + '/' + id, label: label + suffix })
+    models.push({ id: providerID + '/' + id, label })
   }
   return models
 }
@@ -132,6 +131,7 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) 
         ...process.env,
         OPENCODE_DISABLE_AUTOUPDATE: 'true',
         OPENCODE_CONFIG_CONTENT: JSON.stringify({
+          enabled_providers: ['opencode'],
           small_model: request.model,
           permission: { '*': 'deny', 'astrolabe_*': 'allow' },
           share: 'disabled'
