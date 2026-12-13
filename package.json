@@ -17,22 +17,27 @@
     "rebuild": "electron-rebuild -f -w better-sqlite3"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
     "@electron-toolkit/utils": "^3.0.0",
     "@fontsource-variable/newsreader": "^5.1.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.1.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "better-sqlite3": "^13.2.0",
-    "lucide-react": "^0.460.0"
+    "csv-parse": "^7.0.3",
+    "lucide-react": "^0.460.0",
+    "opencode-windows-x64": "1.19.6",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "^22.10.2",
+    "@types/node": "^24.19.5",
     "@types/react": "^18.3.17",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^2.3.0",
     "postcss": "^8.4.49",
     "react": "^18.3.1",

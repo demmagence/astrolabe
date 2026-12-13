@@ -7,6 +7,7 @@ import {
   type AstrolabeModelId,
   type HitlMode
 } from '@shared/ipc'
+import { AgentPanel } from './AgentPanel'
 import { FloatingSidebar } from './components/FloatingSidebar'
 import { HomeWelcome } from './components/HomeWelcome'
 import { LocalInfoModal } from './components/LocalInfoModal'
@@ -56,6 +57,7 @@ export default function App() {
 
   const [appInfo, setAppInfo] = useState<AstrolabeAppInfo | null>(null)
   const [dbSummary, setDbSummary] = useState<DatabaseSummary | null>(null)
+  const [resetVersion, setResetVersion] = useState(0)
   const [resettingDemo, setResettingDemo] = useState(false)
   const [localInfoOpen, setLocalInfoOpen] = useState(false)
 
@@ -74,13 +76,15 @@ export default function App() {
       const bridge = window.astrolabe
       if (!bridge) return
       try {
-        const [info, summary] = await Promise.all([
+        const [info, summary, currentMode] = await Promise.all([
           bridge.getAppInfo(),
-          bridge.db.getSummary()
+          bridge.db.getSummary(),
+          bridge.db.mode()
         ])
         if (!active) return
         setAppInfo(info)
         setDbSummary(summary)
+        setMode(currentMode)
       } catch {
         // Fallback gracefully to local shell state when IPC bridge is unavailable.
       }
@@ -108,6 +112,13 @@ export default function App() {
   const handleSelectSession = (sessionId: string) => {
     setActiveSection('home')
     setActiveSessionId(sessionId)
+  }
+
+  const handleChangeMode = (nextMode: HitlMode) => {
+    setMode(nextMode)
+    void window.astrolabe?.db.mode(nextMode).catch(() => {
+      // Keep UI responsive even if IPC call fails.
+    })
   }
 
   const handleAddFiles = (files: FileList) => {
@@ -158,6 +169,7 @@ export default function App() {
       if (window.astrolabe?.db) {
         const summary = await window.astrolabe.db.resetDemoData()
         setDbSummary(summary)
+        setResetVersion((v) => v + 1)
       }
       setRecentSessions(INITIAL_SESSIONS)
       setActiveSessionId(null)
@@ -170,17 +182,50 @@ export default function App() {
   }
 
   const renderSectionOverview = () => {
+    if (activeSection === 'home') return null
+
+    if (activeSection === 'approvals') {
+      return (
+        <div className="flex-1 flex items-center justify-center p-6 overflow-hidden">
+          <div className="w-full max-w-[680px] max-h-[90vh] overflow-y-auto rounded-2xl bg-floating border border-hairline p-6 shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-composer-inner border border-composer-border flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5 text-brass" />
+                </div>
+                <div>
+                  <h2 className="font-display text-[24px] leading-tight font-normal text-ink-primary">
+                    Persetujuan Pemilik
+                  </h2>
+                  <p className="text-[12.5px] text-teal-light mt-1 font-medium">
+                    {pendingApprovalsCount} antrean menunggu ditinjau
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleSelectSection('home')
+                  focusComposer()
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brass hover:bg-brass-hover text-[#141210] text-[12.5px] font-medium transition-colors shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tugas baru</span>
+              </button>
+            </div>
+
+            <AgentPanel key={resetVersion} onSummary={(db) => setDbSummary(db)} />
+          </div>
+        </div>
+      )
+    }
+
     const sectionMeta: Record<
-      Exclude<NavSection, 'home'>,
+      Exclude<NavSection, 'home' | 'approvals'>,
       { title: string; subtitle: string; stat: string; icon: typeof ShieldCheck }
     > = {
-      approvals: {
-        title: 'Persetujuan Pemilik',
-        subtitle:
-          'Setiap mutasi jurnal, pengesahan Purchase Order, dan ekspor PDF menunggu persetujuanmu di sini.',
-        stat: `${pendingApprovalsCount} antrean menunggu ditinjau`,
-        icon: ShieldCheck
-      },
       bookkeeping: {
         title: 'Pembukuan & Rekonsiliasi QRIS',
         subtitle:
@@ -207,7 +252,6 @@ export default function App() {
       }
     }
 
-    if (activeSection === 'home') return null
     const meta = sectionMeta[activeSection]
     const Icon = meta.icon
 
@@ -312,7 +356,7 @@ export default function App() {
                 onAddFiles={handleAddFiles}
                 onRemoveAttachment={handleRemoveAttachment}
                 mode={mode}
-                onChangeMode={setMode}
+                onChangeMode={handleChangeMode}
                 model={model}
                 onChangeModel={setModel}
                 onSubmit={handleSubmitPrompt}
@@ -330,7 +374,7 @@ export default function App() {
               onAddFiles={handleAddFiles}
               onRemoveAttachment={handleRemoveAttachment}
               mode={mode}
-              onChangeMode={setMode}
+              onChangeMode={handleChangeMode}
               model={model}
               onChangeModel={setModel}
               onSubmit={handleSubmitPrompt}
