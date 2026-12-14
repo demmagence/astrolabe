@@ -9,11 +9,15 @@ import {
   ShieldAlert,
   Wrench
 } from 'lucide-react'
+import { DEFAULT_MODELS, type AgentModel } from '@shared/ipc'
 import astrolabeLogo from '../assets/astrolabe-logo.png'
 import type { RecentSession, SessionStatus, ToolCallStep } from '../types/shell'
+import { MarkdownMessage } from './MarkdownMessage'
+import { ModelBrandLogo } from './ModelBrandLogo'
 
 interface TaskThreadViewProps {
   session: RecentSession
+  models?: AgentModel[]
   hasArtifact: boolean
   artifactPanelOpen: boolean
   onToggleArtifactPanel: () => void
@@ -137,6 +141,7 @@ function ToolCallCard({
 
 export function TaskThreadView({
   session,
+  models = DEFAULT_MODELS,
   hasArtifact,
   artifactPanelOpen,
   onToggleArtifactPanel,
@@ -144,6 +149,9 @@ export function TaskThreadView({
 }: TaskThreadViewProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const badge = getSessionBadge(session.status, session.statusLabel)
+  const resolvedModel = models.find(
+    (item) => item.id === session.model || item.label === session.model
+  )
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -167,8 +175,13 @@ export function TaskThreadView({
             <span>{badge.label}</span>
           </span>
 
-          <span className="text-[11.5px] text-ink-muted">
-            {session.mode === 'ask' ? 'Tanya dulu' : 'Mode baca saja'} · {session.model}
+          <span className="text-[11.5px] text-ink-muted inline-flex items-center gap-1.5">
+            <span>{session.mode === 'ask' ? 'Tanya dulu' : 'Mode baca saja'} ·</span>
+            <ModelBrandLogo
+              brand={resolvedModel?.brand ?? 'astrolabe'}
+              className="w-3.5 h-3.5 shrink-0"
+            />
+            <span>{resolvedModel?.label ?? session.model}</span>
           </span>
         </div>
 
@@ -249,12 +262,7 @@ export function TaskThreadView({
                 )}
 
                 {message.content && (
-                  <div className="text-[13.5px] leading-relaxed text-ink-secondary whitespace-pre-wrap break-words">
-                    {message.content}
-                    {message.streaming && (
-                      <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-brass/80 animate-pulse rounded-sm" />
-                    )}
-                  </div>
+                  <MarkdownMessage content={message.content} streaming={message.streaming} />
                 )}
 
                 {!message.content && message.streaming && (
