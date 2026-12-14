@@ -148,3 +148,19 @@ export interface DatabaseSummary {
   documents: number
   auditLogs: number
 }
+
+export interface BusinessProfileRecord {
+  businessName: string
+  businessType: string
+  paymentMethods: string[]
+  inventoryNotes: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SaveBusinessProfileInput {
+  businessName: string
+  businessType: string
+  paymentMethods: string[]
+  inventoryNotes: string
+}

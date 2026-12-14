@@ -7,6 +7,16 @@ export function runMigrations(db: Database.Database): void {
       mode TEXT NOT NULL CHECK (mode IN ('ask', 'read_only'))
     );
 
+    CREATE TABLE IF NOT EXISTS business_profile (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      business_name TEXT NOT NULL,
+      business_type TEXT NOT NULL,
+      payment_methods_json TEXT NOT NULL DEFAULT '[]',
+      inventory_notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS suppliers (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,

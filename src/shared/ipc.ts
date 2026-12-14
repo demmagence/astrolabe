@@ -2,12 +2,14 @@ import type {
   ApprovalQueueRecord,
   ApprovalStatus,
   AuditLogRecord,
+  BusinessProfileRecord,
   DatabaseSummary,
   DocumentRecord,
   InventoryItemRecord,
   PurchaseOrderRecord,
+  SaveBusinessProfileInput,
   SupplierRecord,
-  TransactionRecord,
+  TransactionRecord
 } from './db'
 
 export type ModelBrand =
@@ -79,7 +81,9 @@ export const IPC_CHANNELS = {
   DB_RESOLVE_APPROVAL: 'astrolabe:db:approvals:resolve',
   DB_LIST_AUDIT_LOGS: 'astrolabe:db:audit:list',
   DB_LIST_DOCUMENTS: 'astrolabe:db:documents:list',
-  DB_RESET_DEMO: 'astrolabe:db:reset-demo'
+  DB_RESET_DEMO: 'astrolabe:db:reset-demo',
+  DB_GET_PROFILE: 'astrolabe:db:profile:get',
+  DB_SAVE_PROFILE: 'astrolabe:db:profile:save'
 } as const
 
 export interface AstrolabeAppInfo {
@@ -114,6 +118,8 @@ export interface AstrolabeDbApi {
   listAuditLogs: (limit?: number) => Promise<AuditLogRecord[]>
   listDocuments: () => Promise<DocumentRecord[]>
   resetDemoData: () => Promise<DatabaseSummary>
+  getBusinessProfile: () => Promise<BusinessProfileRecord | null>
+  saveBusinessProfile: (input: SaveBusinessProfileInput) => Promise<BusinessProfileRecord>
 }
 
 export interface PickedCsvFile {
