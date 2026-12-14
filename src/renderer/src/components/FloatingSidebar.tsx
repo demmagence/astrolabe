@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   BookOpen,
   FileText,
@@ -5,9 +6,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  RotateCcw,
-  ShieldCheck,
-  SquarePen
+  Search,
+  ShieldCheck
 } from 'lucide-react'
 import astrolabeLogo from '../assets/astrolabe-logo.png'
 import type { NavSection, RecentSession } from '../types/shell'
@@ -16,15 +16,15 @@ interface FloatingSidebarProps {
   collapsed: boolean
   onToggleCollapse: () => void
   onFocusComposer: () => void
+  onOpenSearch: () => void
   activeSection: NavSection
   onSelectSection: (section: NavSection) => void
   pendingApprovalsCount: number
   recentSessions: RecentSession[]
   activeSessionId: string | null
   onSelectSession: (sessionId: string) => void
-  onResetDemo: () => void
-  resettingDemo: boolean
   workspaceName?: string
+  enteredFromOnboarding?: boolean
 }
 
 const NAV_ITEMS: Array<{
@@ -43,78 +43,107 @@ export function FloatingSidebar({
   collapsed,
   onToggleCollapse,
   onFocusComposer,
+  onOpenSearch,
   activeSection,
   onSelectSection,
   pendingApprovalsCount,
   recentSessions,
   activeSessionId,
   onSelectSession,
-  onResetDemo,
-  resettingDemo,
-  workspaceName = 'Workspace Lokal'
+  workspaceName = 'Workspace Lokal',
+  enteredFromOnboarding = false
 }: FloatingSidebarProps) {
-  if (collapsed) {
-    return (
+  const [entered, setEntered] = useState(false)
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let raf1 = 0
+    let raf2 = 0
+
+    if (enteredFromOnboarding) {
+      timer = setTimeout(() => {
+        setEntered(true)
+      }, 240)
+    } else {
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          setEntered(true)
+        })
+      })
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer)
+      if (raf1) cancelAnimationFrame(raf1)
+      if (raf2) cancelAnimationFrame(raf2)
+    }
+  }, [enteredFromOnboarding])
+
+  const isHidden = collapsed || !entered
+
+  return (
+    <>
       <button
         type="button"
         onClick={onToggleCollapse}
         title="Buka sidebar"
         aria-label="Buka sidebar"
-        className="fixed top-[14px] left-[14px] z-30 inline-flex items-center justify-center rounded-xl bg-floating border border-hairline p-2 text-ink-secondary hover:text-ink-primary hover:bg-active shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-colors"
+        aria-hidden={!(collapsed && entered)}
+        tabIndex={collapsed && entered ? 0 : -1}
+        className={`fixed top-[25px] left-[25px] z-30 w-7 h-7 inline-flex items-center justify-center rounded-lg bg-floating border border-hairline text-ink-secondary hover:text-ink-primary hover:bg-active shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all duration-300 ${
+          collapsed && entered
+            ? 'opacity-100 scale-100 pointer-events-auto'
+            : 'opacity-0 scale-90 pointer-events-none'
+        }`}
       >
         <PanelLeftOpen className="w-4 h-4" />
       </button>
-    )
-  }
 
-  return (
-    <aside
-      aria-label="Navigasi utama Astrolabe"
-      className="w-[244px] shrink-0 h-[calc(100vh-20px)] m-[10px] rounded-[16px] bg-floating border border-hairline shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden relative z-20 transition-all duration-200"
-    >
-      <div className="px-3.5 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            onSelectSection('home')
-            onFocusComposer()
-          }}
-          className="inline-flex items-center gap-2.5 min-w-0 text-left group"
+      <div
+        className={`shrink-0 h-full overflow-hidden transition-[width] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isHidden ? 'w-0' : 'w-[264px]'
+        }`}
+      >
+        <aside
+          aria-label="Navigasi utama Astrolabe"
+          aria-hidden={isHidden}
+          className={`w-[244px] h-[calc(100vh-20px)] m-[10px] rounded-[16px] bg-floating border border-hairline shadow-[0_14px_36px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden relative z-20 transition-[transform,opacity] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isHidden
+              ? '-translate-x-[264px] opacity-0 pointer-events-none'
+              : 'translate-x-0 opacity-100'
+          }`}
         >
-          <img
-            src={astrolabeLogo}
-            alt="Astrolabe"
-            className="w-6 h-6 object-contain shrink-0"
-          />
-          <span className="font-display text-[19px] leading-none tracking-[-0.015em] text-ink-primary group-hover:text-brass transition-colors truncate">
-            Astrolabe
-          </span>
-        </button>
+          <div className="px-3.5 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title="Lipat sidebar"
+                aria-label="Lipat sidebar"
+                className="group/logo relative w-7 h-7 rounded-lg flex items-center justify-center hover:bg-white/5 transition-colors shrink-0"
+              >
+                <img
+                  src={astrolabeLogo}
+                  alt="Astrolabe"
+                  className="w-6 h-6 object-contain transition-all duration-200 group-hover/logo:opacity-0 group-hover/logo:scale-75"
+                />
+                <PanelLeftClose className="w-4 h-4 text-ink-primary absolute inset-0 m-auto opacity-0 scale-75 transition-all duration-200 group-hover/logo:opacity-100 group-hover/logo:scale-100" />
+              </button>
+              <span className="font-display text-[19px] leading-none translate-y-[1.5px] tracking-[-0.015em] text-ink-primary select-none truncate">
+                Astrolabe
+              </span>
+            </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onSelectSection('home')
-              onFocusComposer()
-            }}
-            title="Fokus komposer"
-            aria-label="Fokus komposer"
-            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-white/5 transition-colors"
-          >
-            <SquarePen className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            title="Lipat sidebar"
-            aria-label="Lipat sidebar"
-            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-white/5 transition-colors"
-          >
-            <PanelLeftClose className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              title="Cari riwayat chat"
+              aria-label="Cari riwayat chat"
+              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-white/5 transition-colors shrink-0"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
 
       <nav className="px-2.5 py-1.5 flex flex-col gap-0.5">
         {NAV_ITEMS.map((item) => {
@@ -158,7 +187,7 @@ export function FloatingSidebar({
         })}
       </nav>
 
-      <div className="mt-3 pt-3 border-t border-hairline flex-1 min-h-0 flex flex-col">
+      <div className="mt-3 pt-2 flex-1 min-h-0 flex flex-col">
         <div className="px-4 mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-muted">
           Terbaru
         </div>
@@ -194,30 +223,16 @@ export function FloatingSidebar({
         </div>
       </div>
 
-      <div className="border-t border-hairline px-3 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-full bg-brass/15 border border-brass/30 text-brass text-[12px] font-semibold flex items-center justify-center shrink-0">
-            {workspaceName.trim().charAt(0).toUpperCase() || 'A'}
-          </div>
-          <div className="min-w-0">
-            <div className="text-[12.5px] font-medium text-ink-primary truncate">
-              {workspaceName}
-            </div>
-            <div className="text-[11px] text-ink-muted truncate">SQLite Lokal</div>
-          </div>
+      <div className="px-3 py-2.5 flex items-center gap-2.5 min-w-0">
+        <div className="w-7 h-7 rounded-full bg-brass/15 border border-brass/30 text-brass text-[12px] font-semibold flex items-center justify-center shrink-0">
+          {workspaceName.trim().charAt(0).toUpperCase() || 'A'}
         </div>
-
-        <button
-          type="button"
-          onClick={onResetDemo}
-          disabled={resettingDemo}
-          title="Bersihkan data lokal"
-          aria-label="Bersihkan data lokal"
-          className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-white/5 transition-colors disabled:opacity-50 shrink-0"
-        >
-          <RotateCcw className={`w-3.5 h-3.5 ${resettingDemo ? 'animate-spin' : ''}`} />
-        </button>
+        <div className="text-[12.5px] font-medium text-ink-primary truncate">
+          {workspaceName}
+        </div>
       </div>
-    </aside>
+        </aside>
+      </div>
+    </>
   )
 }

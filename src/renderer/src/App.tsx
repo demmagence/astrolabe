@@ -21,6 +21,7 @@ import {
 } from '@shared/ipc'
 import { ApprovalsPage } from './components/ApprovalsPage'
 import { BookkeepingPage } from './components/BookkeepingPage'
+import { ChatSearchModal } from './components/ChatSearchModal'
 import { DocumentsPage } from './components/DocumentsPage'
 import { FloatingArtifactPanel } from './components/FloatingArtifactPanel'
 import { FloatingSidebar } from './components/FloatingSidebar'
@@ -120,8 +121,8 @@ export default function App() {
   const [resolvingApproval, setResolvingApproval] = useState(false)
   const [agentBusy, setAgentBusy] = useState(false)
 
-  const [resettingDemo, setResettingDemo] = useState(false)
   const [localInfoOpen, setLocalInfoOpen] = useState(false)
+  const [chatSearchOpen, setChatSearchOpen] = useState(false)
   const [onboardingActive, setOnboardingActive] = useState(false)
   const [enteredFromOnboarding, setEnteredFromOnboarding] = useState(false)
 
@@ -854,37 +855,6 @@ export default function App() {
     }
   }
 
-  const handleResetDemo = async () => {
-    setResettingDemo(true)
-    try {
-      if (window.astrolabe?.db) {
-        await window.astrolabe.db.resetDemoData()
-        await loadWorkspaceData()
-      } else {
-        setApprovals([])
-        setTransactions([])
-        setInventory([])
-        setPurchaseOrders([])
-        setDocuments([])
-        setAuditLogs([])
-      }
-      try {
-        window.localStorage.removeItem(RECENTS_STORAGE_KEY)
-      } catch {
-        // Ignore storage errors.
-      }
-      setRecentSessions([])
-      setActiveSessionId(null)
-      setSelectedApprovalId(null)
-      setArtifactPanelOpen(false)
-      setActiveSection('home')
-    } catch {
-      // Keep shell responsive even if reset call fails.
-    } finally {
-      setResettingDemo(false)
-    }
-  }
-
   const renderSectionOverview = () => {
     if (activeSection === 'home') return null
 
@@ -970,15 +940,15 @@ export default function App() {
             collapsed={sidebarCollapsed}
             onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
             onFocusComposer={focusComposer}
+            onOpenSearch={() => setChatSearchOpen(true)}
             activeSection={activeSection}
             onSelectSection={handleSelectSection}
             pendingApprovalsCount={pendingApprovalsCount}
             recentSessions={recentSessions}
             activeSessionId={activeSessionId}
             onSelectSession={handleSelectSession}
-            onResetDemo={handleResetDemo}
-            resettingDemo={resettingDemo}
             workspaceName={workspaceName}
+            enteredFromOnboarding={enteredFromOnboarding}
           />
 
       <main className="flex-1 min-w-0 relative z-10 h-full flex flex-col overflow-hidden">
@@ -1054,6 +1024,13 @@ export default function App() {
         appInfo={appInfo}
         dbSummary={dbSummary}
         mode={mode}
+      />
+
+      <ChatSearchModal
+        open={chatSearchOpen}
+        sessions={recentSessions}
+        onClose={() => setChatSearchOpen(false)}
+        onSelectSession={handleSelectSession}
       />
         </div>
       )}
