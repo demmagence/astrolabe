@@ -77,3 +77,110 @@ body,
   background: #2e2822;
   border-radius: 999px;
 }
+
+@keyframes astrolabe-step-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes astrolabe-step-out-left {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+@keyframes astrolabe-step-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes astrolabe-step-out-right {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes astrolabe-onboarding-header-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-28px);
+  }
+}
+
+@keyframes astrolabe-onboarding-body-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes astrolabe-workspace-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-step-in-right {
+  animation: astrolabe-step-in-right 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-step-out-left {
+  animation: astrolabe-step-out-left 280ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.animate-step-in-left {
+  animation: astrolabe-step-in-left 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-step-out-right {
+  animation: astrolabe-step-out-right 280ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.animate-onboarding-header-exit {
+  animation: astrolabe-onboarding-header-exit 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-onboarding-body-exit {
+  animation: astrolabe-onboarding-body-exit 580ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-workspace-enter {
+  animation: astrolabe-workspace-enter 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-workspace-enter-delayed {
+  animation: astrolabe-workspace-enter 800ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}

@@ -24,6 +24,7 @@ interface FloatingSidebarProps {
   onSelectSession: (sessionId: string) => void
   onResetDemo: () => void
   resettingDemo: boolean
+  workspaceName?: string
 }
 
 const NAV_ITEMS: Array<{
@@ -49,7 +50,8 @@ export function FloatingSidebar({
   activeSessionId,
   onSelectSession,
   onResetDemo,
-  resettingDemo
+  resettingDemo,
+  workspaceName = 'Workspace Lokal'
 }: FloatingSidebarProps) {
   if (collapsed) {
     return (
@@ -195,11 +197,11 @@ export function FloatingSidebar({
       <div className="border-t border-hairline px-3 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-full bg-brass/15 border border-brass/30 text-brass text-[12px] font-semibold flex items-center justify-center shrink-0">
-            K
+            {workspaceName.trim().charAt(0).toUpperCase() || 'A'}
           </div>
           <div className="min-w-0">
             <div className="text-[12.5px] font-medium text-ink-primary truncate">
-              Kedai Kopi Pagi
+              {workspaceName}
             </div>
             <div className="text-[11px] text-ink-muted truncate">SQLite Lokal</div>
           </div>
@@ -209,8 +211,8 @@ export function FloatingSidebar({
           type="button"
           onClick={onResetDemo}
           disabled={resettingDemo}
-          title="Muat ulang data demo"
-          aria-label="Muat ulang data demo"
+          title="Bersihkan data lokal"
+          aria-label="Bersihkan data lokal"
           className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-white/5 transition-colors disabled:opacity-50 shrink-0"
         >
           <RotateCcw className={`w-3.5 h-3.5 ${resettingDemo ? 'animate-spin' : ''}`} />

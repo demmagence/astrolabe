@@ -5,10 +5,16 @@ import type { DocumentRecord } from '@shared/db'
 interface DocumentsPageProps {
   documents: DocumentRecord[]
   loading: boolean
+  workspaceName?: string
   onImportCsv: () => Promise<void>
 }
 
-export function DocumentsPage({ documents, loading, onImportCsv }: DocumentsPageProps) {
+export function DocumentsPage({
+  documents,
+  loading,
+  workspaceName = 'Workspace Lokal',
+  onImportCsv
+}: DocumentsPageProps) {
   const [importing, setImporting] = useState(false)
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
@@ -33,7 +39,7 @@ export function DocumentsPage({ documents, loading, onImportCsv }: DocumentsPage
     if (!doc.filePath) {
       setNotice({
         tone: 'info',
-        text: `"${doc.title}" adalah arsip contoh awal dan belum memiliki berkas PDF di disk. Setujui ekspor PDF dari agen untuk menerbitkan berkas lokal.`
+        text: `"${doc.title}" belum memiliki berkas PDF di disk. Setujui ekspor PDF dari agen untuk menerbitkan berkas lokal.`
       })
       return
     }
@@ -76,8 +82,8 @@ export function DocumentsPage({ documents, loading, onImportCsv }: DocumentsPage
               Dokumen Lokal
             </h1>
             <p className="text-[13px] text-ink-secondary mt-1">
-              Impor mutasi CSV bank untuk analisis agen serta arsip PDF/CSV hasil ekspor lokal ·
-              Kedai Kopi Pagi
+              Impor mutasi CSV bank untuk analisis agen serta arsip PDF/CSV hasil ekspor lokal ·{' '}
+              {workspaceName}
             </p>
           </div>
 
