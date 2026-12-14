@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
-import { AVAILABLE_MODELS, type AstrolabeModelId } from '@shared/ipc'
+import { DEFAULT_MODELS, type AgentModel, type AstrolabeModelId } from '@shared/ipc'
 
 import { ApprovalPanel } from './ApprovalPanel'
 import type { DatabaseSummary } from '@shared/db'
 
 export function AgentPanel({ onSummary }: { onSummary: (db: DatabaseSummary) => void }) {
   const [refresh, setRefresh] = useState(0)
-  const [model, setModel] = useState<AstrolabeModelId>(AVAILABLE_MODELS[0])
+  const [models, setModels] = useState<AgentModel[]>(DEFAULT_MODELS)
+  const [model, setModel] = useState<AstrolabeModelId>(DEFAULT_MODELS[0].id)
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [response, setResponse] = useState('')
   const [status, setStatus] = useState('')
   const [tools, setTools] = useState<Record<string, string>>({})
   const output = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    void window.astrolabe?.agent
+      .listModels()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setModels(list)
+          setModel((current) => (list.some((m) => m.id === current) ? current : list[0].id))
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   useEffect(
     () =>
@@ -47,6 +60,18 @@ export function AgentPanel({ onSummary }: { onSummary: (db: DatabaseSummary) => 
       }),
     []
   )
+
+  useEffect(() => {
+    void window.astrolabe?.agent
+      .listModels()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) {
+          setModels(list)
+          setModel((current) => (list.some((m) => m.id === current) ? current : list[0].id))
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (output.current) output.current.scrollTop = output.current.scrollHeight
@@ -84,8 +109,10 @@ export function AgentPanel({ onSummary }: { onSummary: (db: DatabaseSummary) => 
             value={model}
             onChange={(event) => setModel(event.target.value as AstrolabeModelId)}
           >
-            {AVAILABLE_MODELS.map((name) => (
-              <option key={name}>{name}</option>
+            {models.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
             ))}
           </select>
         </label>
