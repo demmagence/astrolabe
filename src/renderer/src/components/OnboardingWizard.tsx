@@ -118,10 +118,10 @@ export function OnboardingWizard({ onComplete, onExitComplete }: OnboardingWizar
         exiting ? 'pointer-events-none' : ''
       }`}
     >
-      {/* Top Bar — glides upward and disappears on completion */}
+      {/* Top Bar — enters from top on mount, glides upward and disappears on completion */}
       <header
         className={`relative z-10 w-full max-w-[920px] mx-auto px-6 pt-6 pb-4 flex items-center justify-between gap-4 shrink-0 ${
-          exiting ? 'animate-onboarding-header-exit' : ''
+          exiting ? 'animate-onboarding-header-exit' : 'animate-onboarding-header-enter'
         }`}
       >
         <div className="inline-flex items-center gap-2.5">
@@ -143,10 +143,10 @@ export function OnboardingWizard({ onComplete, onExitComplete }: OnboardingWizar
         </div>
       </header>
 
-      {/* Main Centered Fixed-Height Container — fades out on completion */}
+      {/* Main Centered Fixed-Height Container — fades in on mount, fades out on completion */}
       <main
         className={`relative z-10 flex-1 flex items-center justify-center px-6 py-6 ${
-          exiting ? 'animate-onboarding-body-exit' : ''
+          exiting ? 'animate-onboarding-body-exit' : 'animate-onboarding-body-enter'
         }`}
       >
         <div className="w-full max-w-[540px] min-h-[450px] flex flex-col justify-between gap-6">
