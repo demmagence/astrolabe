@@ -1,226 +1,247 @@
+import { randomUUID } from 'node:crypto'
 import { app, ipcMain } from 'electron'
-import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { createInterface } from 'node:readline'
-import { Readable, Writable } from 'node:stream'
 import {
-  client,
-  methods,
-  ndJsonStream,
-  PROTOCOL_VERSION,
-  type NewSessionRequest,
-  type NewSessionResponse,
-  type PromptRequest,
-  type PromptResponse,
-  type SessionUpdate
-} from '@agentclientprotocol/sdk'
-import {
-  AVAILABLE_MODELS,
-  type AstrolabeModelId,
+  DEFAULT_MODELS,
   IPC_CHANNELS,
   type AgentEvent,
+  type AgentModel,
   type AgentRequest
 } from '@shared/ipc'
-import { startMcp } from './mcp'
+import { approvalMode } from '../db/approval'
 import { listLowStock } from '../db/repository'
+import { executeLocalTool, LOCAL_TOOL_SCHEMAS, LOCAL_TOOL_TITLES } from './tools'
 
-function agentBinary() {
-  const root = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : app.getAppPath()
-  return join(root, 'node_modules', 'opencode-windows-x64', 'bin', 'opencode.exe')
-}
+const PROXY_URL = (
+  process.env.ASTROLABE_PROXY_URL || 'https://api-astrolabe.demmagence.biz.id'
+).replace(/\/+$/, '')
 
-const runtimeModels: Record<AstrolabeModelId, string> = {
-  'DeepSeek V4.1 Flash': 'opencode/deepseek-v4.1-flash-free',
-  'MiniMax M3.1 Flash': 'opencode/minimax-m3.1-flash-free',
-  'GLM-5.3 Flash': 'opencode/glm-5.3-flash-free',
-  'Nemotron 3.5 Super VL': 'opencode/nemotron-3.5-super-vl-free',
-  'MiMo-V2.6 Flash': 'opencode/mimo-v2.6-flash-free'
-}
+const MODEL_CACHE_TTL_MS = 5 * 60 * 1000
+let cachedModels: AgentModel[] | null = null
+let cacheExpiresAt = 0
 
 type Emit = (event: AgentEvent) => void
 
-interface ToolDetails {
-  summary?: string
-  ms?: number
-  pending: boolean
-  approvalId?: string
+interface ChatToolCall {
+  id?: string
+  type?: string
+  function?: {
+    name?: string
+    arguments?: string
+  }
 }
 
-function toolDetails(value: unknown): ToolDetails | undefined {
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value)
-    } catch {
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | null
+  tool_calls?: ChatToolCall[]
+  tool_call_id?: string
+}
+
+interface ChatCompletionResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null
+      tool_calls?: ChatToolCall[]
+    }
+  }>
+  error?: string
+}
+
+class ProxyHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+async function getAvailableModels(): Promise<AgentModel[]> {
+  if (cachedModels && cachedModels.length > 0 && Date.now() < cacheExpiresAt) {
+    return cachedModels
+  }
+  try {
+    const res = await fetch(`${PROXY_URL}/models`, {
+      signal: AbortSignal.timeout(8000)
+    })
+    if (res.ok) {
+      const data = (await res.json()) as { models?: AgentModel[] }
+      if (Array.isArray(data.models) && data.models.length > 0) {
+        cachedModels = data.models
+        cacheExpiresAt = Date.now() + MODEL_CACHE_TTL_MS
+        return data.models
+      }
+    }
+  } catch {
+    // Fallback to cached or default models when offline or proxy unreachable.
+  }
+  return cachedModels && cachedModels.length > 0 ? cachedModels : DEFAULT_MODELS
+}
+
+function stripThinkBlocks(text: string): string {
+  return text.replace(/<(think|thought)>[\s\S]*?<\/\1>/gi, '').trim()
+}
+
+function buildSystemPrompt(mode: 'ask' | 'read_only'): string {
+  const modeRule =
+    mode === 'read_only'
+      ? 'Mode saat ini adalah MODE BACA SAJA: kamu hanya boleh membaca dan menganalisis data lokal (get_sales_summary, check_low_stock, atau reconcile_qris_csv tanpa proposeAdjustment). Jangan mengajukan penulisan data.'
+      : 'Mode saat ini adalah TANYA DULU (Human-in-the-Loop): kamu bebas membaca data lokal, dan untuk aksi tulis (reconcile_qris_csv dengan proposeAdjustment=true, draft_purchase_order, export_document_pdf) kamu harus memanggil tool terkait agar masuk ke antrean Persetujuan pemilik.'
+
+  return [
+    'Kamu adalah Astrolabe, asisten operasional dan keuangan lokal untuk UMKM Indonesia (workspace saat ini: Kedai Kopi Pagi).',
+    'Jawab dengan bahasa Indonesia yang ringkas, jelas, akurat, dan profesional.',
+    'Gunakan format Rupiah Indonesia (contoh: Rp18.450.000) saat menyebut nominal.',
+    'Jika pengguna menanyakan pembukuan, penjualan, laba rugi, stok bahan baku, rekonsiliasi QRIS/CSV, Purchase Order, atau ekspor PDF, gunakan tool lokal yang tersedia—jangan mengarang angka.',
+    modeRule
+  ].join('\n')
+}
+
+async function callChatProxy(
+  body: {
+    model: string
+    messages: ChatMessage[]
+    tools?: typeof LOCAL_TOOL_SCHEMAS
+    temperature: number
+    max_tokens: number
+  },
+  signal: AbortSignal
+): Promise<ChatCompletionResponse> {
+  const res = await fetch(`${PROXY_URL}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal
+  })
+  const text = await res.text()
+  let parsed: ChatCompletionResponse = {}
+  try {
+    parsed = JSON.parse(text) as ChatCompletionResponse
+  } catch {
+    // Ignore non-JSON body on error.
+  }
+  if (!res.ok) {
+    throw new ProxyHttpError(res.status, parsed.error || `HTTP ${res.status}`)
+  }
+  return parsed
+}
+
+async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal): Promise<void> {
+  const mode = approvalMode()
+  const readOnly = mode === 'read_only'
+  const messages: ChatMessage[] = [
+    { role: 'system', content: buildSystemPrompt(mode) },
+    { role: 'user', content: request.prompt }
+  ]
+
+  const maxIterations = 5
+  for (let step = 0; step < maxIterations; step++) {
+    signal.throwIfAborted()
+
+    const response = await callChatProxy(
+      {
+        model: request.model,
+        messages,
+        tools: LOCAL_TOOL_SCHEMAS,
+        temperature: 0.3,
+        max_tokens: 1500
+      },
+      signal
+    )
+
+    const message = response.choices?.[0]?.message
+    if (!message) {
+      throw new Error('Respons model kosong.')
+    }
+
+    const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    if (toolCalls.length === 0) {
+      const cleaned = stripThinkBlocks(message.content ?? '')
+      if (cleaned) {
+        emit({ type: 'token', text: cleaned })
+      }
+      emit({ type: 'done' })
       return
     }
-  }
-  if (!value || typeof value !== 'object') return
-  if ('structuredContent' in value) return toolDetails(value.structuredContent)
-  if ('output' in value) return toolDetails(value.output)
-  const pending = 'status' in value && value.status === 'pending_approval'
-  if (!pending && !('summary' in value)) return
-  const id = 'approvalId' in value ? value.approvalId : 'id' in value ? value.id : undefined
-  return {
-    pending,
-    approvalId: typeof id === 'string' ? id : undefined,
-    summary: 'summary' in value && typeof value.summary === 'string' ? value.summary : undefined,
-    ms: 'ms' in value && typeof value.ms === 'number' ? value.ms : undefined
-  }
-}
 
-function streamUpdates(emit: Emit, pause: () => void) {
-  const started = new Set<string>()
-  const finished = new Set<string>()
-  return (update: SessionUpdate) => {
-    if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
-      emit({ type: 'token', text: update.content.text })
-    }
-    if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return
-    const id = update.toolCallId
-    if (finished.has(id)) return
-    if (!started.has(id)) {
-      started.add(id)
-      const title = update.title?.trim()
-      emit({
-        type: 'tool_call_start',
-        id,
-        title: title && !/opencode|free|gratis/i.test(title) ? title : 'Alat bisnis'
-      })
-    }
-    if (update.status !== 'completed' && update.status !== 'failed') return
-    finished.add(id)
-    const success = update.status === 'completed'
-    let details = toolDetails(update.rawOutput)
-    for (const part of update.content ?? []) {
-      if (part.type === 'content' && part.content.type === 'text') {
-        details ??= toolDetails(part.content.text)
-      }
-    }
-    emit({ type: 'tool_call_result', id, success, summary: details?.summary, ms: details?.ms })
-    if (success && details?.pending) {
-      emit({ type: 'approval_required', id, approvalId: details.approvalId })
-      pause()
-    }
-  }
-}
+    messages.push({
+      role: 'assistant',
+      content: message.content ?? null,
+      tool_calls: toolCalls
+    })
 
-async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal) {
-  const cwd = join(app.getPath('userData'), 'agent')
-  mkdirSync(cwd, { recursive: true })
-  const mcp = await startMcp()
-  try {
-    signal.throwIfAborted()
-    const child = spawn(agentBinary(), ['acp', '--print-logs', '--log-level', 'ERROR'], {
-      cwd,
-      windowsHide: true,
-      env: {
-        ...process.env,
-        OPENCODE_DISABLE_AUTOUPDATE: 'true',
-        OPENCODE_CONFIG_CONTENT: JSON.stringify({
-          enabled_providers: ['opencode'],
-          small_model: runtimeModels[request.model],
-          permission: { '*': 'deny', 'astrolabe_*': 'allow' },
-          share: 'disabled'
+    for (const call of toolCalls) {
+      const callId = call.id || `tc-${randomUUID()}`
+      const toolName = call.function?.name || 'unknown'
+      const title = LOCAL_TOOL_TITLES[toolName] || toolName
+
+      emit({ type: 'tool_call_start', id: callId, title })
+      const started = performance.now()
+
+      try {
+        const rawArgs = call.function?.arguments ? JSON.parse(call.function.arguments) : {}
+        const result = executeLocalTool(toolName, rawArgs, readOnly)
+        const summary =
+          typeof result.structuredContent.summary === 'string'
+            ? result.structuredContent.summary
+            : 'Selesai'
+        const ms =
+          typeof result.structuredContent.ms === 'number'
+            ? result.structuredContent.ms
+            : Math.ceil(performance.now() - started)
+
+        emit({ type: 'tool_call_result', id: callId, success: true, summary, ms })
+
+        if (result.structuredContent.status === 'pending_approval') {
+          const approvalId =
+            typeof result.structuredContent.approvalId === 'string'
+              ? result.structuredContent.approvalId
+              : undefined
+          emit({ type: 'approval_required', id: callId, approvalId })
+        }
+
+        messages.push({
+          role: 'tool',
+          tool_call_id: callId,
+          content: result.text
+        })
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : 'Gagal menjalankan alat lokal.'
+        emit({
+          type: 'tool_call_result',
+          id: callId,
+          success: false,
+          summary: errMsg,
+          ms: Math.ceil(performance.now() - started)
+        })
+        messages.push({
+          role: 'tool',
+          tool_call_id: callId,
+          content: JSON.stringify({ error: errMsg })
         })
       }
-    })
-    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
-    let pendingApproval = false
-    const updates = streamUpdates(emit, () => {
-      pendingApproval = true
-      connection.close()
-    })
-    const connection = client({ name: 'Astrolabe' })
-      .onNotification('session/update', ({ params }) => {
-        if (!pendingApproval) updates(params.update)
-      })
-      .onRequest('session/request_permission', () => ({ outcome: { outcome: 'cancelled' } }))
-      .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)))
-    const { agent } = connection
-    const stop = () => connection.close()
-    let selectedModel = ''
-    let providerError = ''
-    const logs = createInterface({ input: child.stderr })
-    logs.on('line', (line) => {
-      // Ignore background requests such as automatic session titles.
-      if (!selectedModel || !line.includes('modelID=' + selectedModel + ' ')) return
-      if (/usage limit reached|quota exceeded|rate limit/i.test(line)) {
-        providerError = 'Batas pemakaian model tercapai. Coba lagi nanti.'
-      } else if (/no active plan|insufficient (balance|credits)|wallet balance/i.test(line)) {
-        providerError = 'Model tidak dapat diakses. Pilih model lain.'
-      }
-      if (providerError) stop()
-    })
-    child.on('error', stop)
-    child.stdin.on('error', stop)
-    signal.addEventListener('abort', stop, { once: true })
-    try {
-      await agent.request('initialize', {
-        protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {}
-      })
-      const { sessionId, configOptions } = await agent.request<
-        NewSessionResponse,
-        NewSessionRequest
-      >(methods.agent.session.new, {
-        cwd,
-        mcpServers: [mcp.config]
-      })
-      const option = configOptions?.find((item) => item.id === 'model')
-      const choices =
-        option?.type === 'select'
-          ? option.options.flatMap((item) => ('options' in item ? item.options : [item]))
-          : []
-      const match = choices.find((item) => item.value === runtimeModels[request.model])
-      if (!match) {
-        emit({ type: 'error', message: 'Model ini belum tersedia. Pilih model lain.' })
-        return
-      }
-      await agent.request(methods.agent.session.setConfigOption, {
-        sessionId,
-        configId: 'model',
-        value: match.value
-      })
-      selectedModel = match.value.slice(match.value.indexOf('/') + 1)
-      const result = await agent.request<PromptResponse, PromptRequest>(
-        methods.agent.session.prompt,
-        {
-          sessionId,
-          prompt: [{ type: 'text', text: request.prompt }]
-        }
-      )
-      if (pendingApproval) return
-      if (result.stopReason !== 'end_turn') throw new Error('Respons terhenti')
-      emit({ type: 'done' })
-    } catch (error) {
-      if (pendingApproval) return
-      if (!providerError) throw error
-      emit({ type: 'error', message: providerError })
-    } finally {
-      logs.close()
-      signal.removeEventListener('abort', stop)
-      connection.close()
-      child.stdin.end()
-      const kill = setTimeout(() => child.kill(), 1500)
-      await closed
-      clearTimeout(kill)
     }
-  } finally {
-    mcp.close()
   }
+
+  emit({
+    type: 'token',
+    text: 'Analisis alat lokal selesai. Periksa hasil pada kartu di atas atau panel kanan.'
+  })
+  emit({ type: 'done' })
 }
 
 export function registerAgent() {
-  ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, () => AVAILABLE_MODELS.map((id) => ({ id, label: id })))
+  ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, async () => await getAvailableModels())
   let active: AbortController | undefined
   let quitting = false
+
   app.on('before-quit', (event) => {
     if (!active) return
     event.preventDefault()
     quitting = true
     active.abort()
   })
+
   ipcMain.handle(
     IPC_CHANNELS.AGENT_PROMPT,
     async ({ sender, senderFrame }, request: AgentRequest) => {
@@ -228,18 +249,20 @@ export function registerAgent() {
         senderFrame !== sender.mainFrame ||
         active ||
         typeof request?.model !== 'string' ||
-        !Object.hasOwn(runtimeModels, request.model) ||
+        !request.model.trim() ||
         typeof request.prompt !== 'string' ||
         !request.prompt.trim() ||
         request.prompt.length > 16000
       ) {
         throw new Error('Permintaan tidak valid atau agen sedang sibuk.')
       }
+
       const controller = new AbortController()
       active = controller
       const cancel = () => controller.abort()
       sender.once('destroyed', cancel)
       sender.once('did-start-navigation', cancel)
+
       let receivedText = false
       const emit: Emit = (event) => {
         if (controller.signal.aborted) return
@@ -270,17 +293,20 @@ export function registerAgent() {
         }
         sender.send(IPC_CHANNELS.AGENT_EVENT, event)
       }
-      const timeout = AbortSignal.timeout(120000)
+
+      const timeout = AbortSignal.timeout(60000)
       try {
         await runAgent(request, emit, AbortSignal.any([controller.signal, timeout]))
-      } catch {
-        emit({
-          type: 'error',
-          message: timeout.aborted
-            ? 'Waktu tunggu habis. Coba lagi.'
-            : 'Agen gagal merespons. Cek koneksi atau pilih model lain.'
-        })
+      } catch (err) {
+        let message = 'Agen gagal merespons. Cek koneksi internet atau coba lagi.'
+        if (timeout.aborted) {
+          message = 'Waktu tunggu habis. Coba lagi.'
+        } else if (err instanceof ProxyHttpError && err.status === 429) {
+          message = 'Batas pemakaian model tercapai. Coba lagi nanti.'
+        }
+        emit({ type: 'error', message })
       } finally {
+        await new Promise((resolve) => setTimeout(resolve, 25))
         sender.off('destroyed', cancel)
         sender.off('did-start-navigation', cancel)
         active = undefined

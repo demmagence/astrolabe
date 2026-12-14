@@ -10,20 +10,36 @@ import type {
   TransactionRecord,
 } from './db'
 
-export const AVAILABLE_MODELS = [
-  'DeepSeek V4.1 Flash',
-  'MiniMax M3.1 Flash',
-  'GLM-5.3 Flash',
-  'Nemotron 3.5 Super VL',
-  'MiMo-V2.6 Flash'
-] as const
+export type ModelBrand =
+  | 'deepseek'
+  | 'nvidia'
+  | 'xiaomi'
+  | 'minimax'
+  | 'zhipu'
+  | 'tencent'
+  | 'openai'
+  | 'anthropic'
+  | 'google'
+  | 'qwen'
+  | 'meta'
+  | 'moonshot'
+  | 'astrolabe'
 
-export type AstrolabeModelId = (typeof AVAILABLE_MODELS)[number]
+export type AstrolabeModelId = string
 
 export interface AgentModel {
-  id: AstrolabeModelId
-  label: AstrolabeModelId
+  id: string
+  label: string
+  brand: ModelBrand
 }
+
+export const DEFAULT_MODELS: AgentModel[] = [
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite', brand: 'google' },
+  { id: 'openai/gpt-oss-120b', label: 'GPT OSS 120B', brand: 'openai' },
+  { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B', brand: 'qwen' }
+]
+
+export const AVAILABLE_MODELS = DEFAULT_MODELS.map((item) => item.id)
 
 export interface AgentRequest {
   model: AstrolabeModelId

@@ -3,7 +3,6 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
-  Cpu,
   Eye,
   FileSpreadsheet,
   Loader2,
@@ -12,8 +11,9 @@ import {
   Store,
   X
 } from 'lucide-react'
-import { AVAILABLE_MODELS, type AstrolabeModelId, type HitlMode } from '@shared/ipc'
+import { DEFAULT_MODELS, type AgentModel, type AstrolabeModelId, type HitlMode } from '@shared/ipc'
 import type { ComposerAttachment } from '../types/shell'
+import { ModelBrandLogo } from './ModelBrandLogo'
 
 interface TwoTierComposerProps {
   textareaRef: RefObject<HTMLTextAreaElement>
@@ -24,6 +24,7 @@ interface TwoTierComposerProps {
   onRemoveAttachment: (id: string) => void
   mode: HitlMode
   onChangeMode: (mode: HitlMode) => void
+  models?: AgentModel[]
   model: AstrolabeModelId
   onChangeModel: (model: AstrolabeModelId) => void
   onSubmit: () => void
@@ -56,11 +57,15 @@ export function TwoTierComposer({
   onRemoveAttachment,
   mode,
   onChangeMode,
+  models = DEFAULT_MODELS,
   model,
   onChangeModel,
   onSubmit,
   busy = false
 }: TwoTierComposerProps) {
+  const modelList = models.length > 0 ? models : DEFAULT_MODELS
+  const selectedModel =
+    modelList.find((item) => item.id === model || item.label === model) ?? modelList[0]
   const [openMenu, setOpenMenu] = useState<'mode' | 'model' | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
@@ -255,8 +260,8 @@ export function TwoTierComposer({
               aria-expanded={openMenu === 'model'}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-white/[0.05] transition-colors"
             >
-              <Cpu className="w-3.5 h-3.5 text-brass" />
-              <span>{model}</span>
+              <ModelBrandLogo brand={selectedModel.brand} className="w-3.5 h-3.5 shrink-0" />
+              <span>{selectedModel.label}</span>
               <ChevronDown className="w-3 h-3 text-ink-muted" />
             </button>
 
@@ -264,18 +269,18 @@ export function TwoTierComposer({
               <div
                 role="listbox"
                 aria-label="Pilih model AI"
-                className="absolute right-0 bottom-full mb-2 w-[230px] rounded-xl bg-floating border border-hairline p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)] z-40"
+                className="absolute right-0 bottom-full mb-2 w-[260px] max-h-[280px] overflow-y-auto rounded-xl bg-floating border border-hairline p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)] z-40"
               >
-                {AVAILABLE_MODELS.map((modelOption) => {
-                  const selected = model === modelOption
+                {modelList.map((modelOption) => {
+                  const selected = selectedModel.id === modelOption.id
                   return (
                     <button
-                      key={modelOption}
+                      key={modelOption.id}
                       type="button"
                       role="option"
                       aria-selected={selected}
                       onClick={() => {
-                        onChangeModel(modelOption)
+                        onChangeModel(modelOption.id)
                         setOpenMenu(null)
                       }}
                       className={`w-full text-left px-2.5 py-2 rounded-lg text-[12.5px] transition-colors flex items-center justify-between gap-2 ${
@@ -284,7 +289,10 @@ export function TwoTierComposer({
                           : 'text-ink-secondary hover:text-ink-primary hover:bg-white/[0.045]'
                       }`}
                     >
-                      <span className="truncate">{modelOption}</span>
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <ModelBrandLogo brand={modelOption.brand} className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{modelOption.label}</span>
+                      </span>
                       {selected && <Check className="w-3.5 h-3.5 text-brass shrink-0" />}
                     </button>
                   )

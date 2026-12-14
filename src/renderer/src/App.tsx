@@ -11,6 +11,8 @@ import type {
 } from '@shared/db'
 import {
   AVAILABLE_MODELS,
+  DEFAULT_MODELS,
+  type AgentModel,
   type AstrolabeAppInfo,
   type AstrolabeModelId,
   type HitlMode
@@ -191,6 +193,7 @@ export default function App() {
   const [prompt, setPrompt] = useState('')
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
   const [mode, setMode] = useState<HitlMode>('ask')
+  const [availableModels, setAvailableModels] = useState<AgentModel[]>(DEFAULT_MODELS)
   const [model, setModel] = useState<AstrolabeModelId>(AVAILABLE_MODELS[0])
 
   const [appInfo, setAppInfo] = useState<AstrolabeAppInfo | null>(null)
@@ -283,6 +286,21 @@ export default function App() {
         await loadWorkspaceData()
       } catch {
         // Fallback gracefully to local shell state when IPC bridge is unavailable.
+      }
+      const agentApi = window.astrolabe?.agent
+      if (agentApi) {
+        try {
+          const models = await agentApi.listModels()
+          if (active && Array.isArray(models) && models.length > 0) {
+            setAvailableModels(models)
+            setModel((current) => {
+              const found = models.find((m) => m.id === current || m.label === current)
+              return found ? found.id : models[0].id
+            })
+          }
+        } catch {
+          // Keep default models when model discovery fails.
+        }
       }
     }
     void init()
@@ -756,10 +774,26 @@ export default function App() {
           { status: 'completed', statusLabel: 'Gagal' }
         )
       } finally {
-        updateAssistantMessage(targetSessionId, assistantMessageId, (msg) =>
-          msg.streaming ? { ...msg, streaming: false } : msg
-        )
-        streamingTargetRef.current = null
+        setTimeout(() => {
+          if (streamingTargetRef.current?.assistantMessageId === assistantMessageId) {
+            streamingTargetRef.current = null
+          }
+          setRecentSessions((prev) =>
+            prev.map((session) => {
+              if (session.id !== targetSessionId) return session
+              return {
+                ...session,
+                status: session.status === 'streaming' ? 'completed' : session.status,
+                statusLabel: session.status === 'streaming' ? 'Selesai' : session.statusLabel,
+                messages: session.messages.map((msg) =>
+                  msg.id === assistantMessageId && msg.streaming
+                    ? { ...msg, streaming: false }
+                    : msg
+                )
+              }
+            })
+          )
+        }, 150)
         setAgentBusy(false)
         void loadWorkspaceData()
       }
@@ -984,6 +1018,7 @@ export default function App() {
           <div className="flex-1 flex flex-col justify-between min-h-0 px-6 py-5 max-w-[760px] w-full mx-auto">
             <TaskThreadView
               session={activeSession}
+              models={availableModels}
               hasArtifact={Boolean(activeApproval)}
               artifactPanelOpen={artifactPanelOpen}
               onToggleArtifactPanel={() => setArtifactPanelOpen((prev) => !prev)}
@@ -1000,6 +1035,7 @@ export default function App() {
                 onRemoveAttachment={handleRemoveAttachment}
                 mode={mode}
                 onChangeMode={handleChangeMode}
+                models={availableModels}
                 model={model}
                 onChangeModel={setModel}
                 onSubmit={handleSubmitPrompt}
@@ -1019,6 +1055,7 @@ export default function App() {
               onRemoveAttachment={handleRemoveAttachment}
               mode={mode}
               onChangeMode={handleChangeMode}
+              models={availableModels}
               model={model}
               onChangeModel={setModel}
               onSubmit={handleSubmitPrompt}

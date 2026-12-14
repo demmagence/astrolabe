@@ -26,6 +26,8 @@
     "csv-parse": "^7.0.3",
     "lucide-react": "^0.460.0",
     "opencode-windows-x64": "1.19.6",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
