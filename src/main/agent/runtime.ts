@@ -8,7 +8,7 @@ import {
   type AgentRequest
 } from '@shared/ipc'
 import { approvalMode } from '../db/approval'
-import { listLowStock } from '../db/repository'
+import { getBusinessProfile, listLowStock } from '../db/repository'
 import { executeLocalTool, LOCAL_TOOL_SCHEMAS, LOCAL_TOOL_TITLES } from './tools'
 
 const PROXY_URL = (
@@ -83,13 +83,28 @@ function stripThinkBlocks(text: string): string {
 }
 
 function buildSystemPrompt(mode: 'ask' | 'read_only'): string {
+  const profile = getBusinessProfile()
+  const profileLines: string[] = []
+  if (profile) {
+    profileLines.push(
+      `Konteks Usaha Pengguna: ${profile.businessName} (Bidang: ${profile.businessType}).`
+    )
+    if (profile.paymentMethods.length > 0) {
+      profileLines.push(`Kanal pembayaran utama: ${profile.paymentMethods.join(', ')}.`)
+    }
+    if (profile.inventoryNotes) {
+      profileLines.push(`Catatan bahan baku/pemasok rutin: ${profile.inventoryNotes}.`)
+    }
+  }
+
   const modeRule =
     mode === 'read_only'
       ? 'Mode saat ini adalah MODE BACA SAJA: kamu hanya boleh membaca dan menganalisis data lokal (get_sales_summary, check_low_stock, atau reconcile_qris_csv tanpa proposeAdjustment). Jangan mengajukan penulisan data.'
       : 'Mode saat ini adalah TANYA DULU (Human-in-the-Loop): kamu bebas membaca data lokal, dan untuk aksi tulis (reconcile_qris_csv dengan proposeAdjustment=true, draft_purchase_order, export_document_pdf) kamu harus memanggil tool terkait agar masuk ke antrean Persetujuan pemilik.'
 
   return [
-    'Kamu adalah Astrolabe, asisten operasional dan keuangan lokal untuk UMKM Indonesia (workspace saat ini: Kedai Kopi Pagi).',
+    'Kamu adalah Astrolabe, asisten operasional dan keuangan lokal untuk UMKM Indonesia.',
+    ...profileLines,
     'Jawab dengan bahasa Indonesia yang ringkas, jelas, akurat, dan profesional.',
     'Gunakan format Rupiah Indonesia (contoh: Rp18.450.000) saat menyebut nominal.',
     'Jika pengguna menanyakan pembukuan, penjualan, laba rugi, stok bahan baku, rekonsiliasi QRIS/CSV, Purchase Order, atau ekspor PDF, gunakan tool lokal yang tersedia—jangan mengarang angka.',
