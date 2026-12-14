@@ -5,6 +5,7 @@ interface ApprovalsPageProps {
   approvals: ApprovalQueueRecord[]
   auditLogs: AuditLogRecord[]
   loading: boolean
+  workspaceName?: string
   onReviewApproval: (approval: ApprovalQueueRecord) => void
   onStartNewTask: () => void
 }
@@ -77,6 +78,7 @@ export function ApprovalsPage({
   approvals,
   auditLogs,
   loading,
+  workspaceName = 'usaha kamu',
   onReviewApproval,
   onStartNewTask
 }: ApprovalsPageProps) {
@@ -129,7 +131,7 @@ export function ApprovalsPage({
                   Tidak ada draf yang menunggu persetujuan
                 </h2>
                 <p className="text-[13px] leading-relaxed text-ink-secondary mt-1.5">
-                  Seluruh keputusan operasional Kedai Kopi Pagi sudah ditinjau. Kamu bisa memulai
+                  Seluruh keputusan operasional {workspaceName} sudah ditinjau. Kamu bisa memulai
                   tugas baru kapan saja saat ingin melakukan rekonsiliasi atau memeriksa stok.
                 </p>
               </div>

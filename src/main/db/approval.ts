@@ -89,10 +89,11 @@ export function preview(entry: ApprovalQueueRecord) {
 
 async function printPdf(draft: z.infer<typeof document>) {
   const lines = linesFor(draft)
+  const businessLabel = repo.getBusinessProfile()?.businessName || 'Astrolabe'
   const subtitle =
     draft.type === 'profit_loss'
-      ? 'Laporan Laba Rugi — Kedai Kopi Pagi'
-      : 'Purchase Order — Kedai Kopi Pagi'
+      ? `Laporan Laba Rugi — ${businessLabel}`
+      : `Purchase Order — ${businessLabel}`
   const content = lines
     .join('\n\n')
     .replaceAll('&', '&amp;')

@@ -6,6 +6,7 @@ import type {
   ApprovalQueueRecord,
   ApprovalStatus,
   AuditLogRecord,
+  BusinessProfileRecord,
   CreatePurchaseOrderInput,
   DatabaseSummary,
   DocumentRecord,
@@ -14,6 +15,7 @@ import type {
   PurchaseOrderItem,
   PurchaseOrderRecord,
   PurchaseOrderStatus,
+  SaveBusinessProfileInput,
   SupplierRecord,
   TransactionRecord,
   TransactionStatus,
@@ -439,6 +441,64 @@ export function addDocument(input: AddDocumentInput): DocumentRecord {
     createdDate: row.created_date,
     createdAt: row.created_at
   }
+}
+
+interface RawBusinessProfileRow {
+  business_name: string
+  business_type: string
+  payment_methods_json: string
+  inventory_notes: string
+  created_at: string
+  updated_at: string
+}
+
+export function getBusinessProfile(): BusinessProfileRecord | null {
+  const db = getDatabase()
+  const row = db
+    .prepare('SELECT * FROM business_profile WHERE id = 1')
+    .get() as RawBusinessProfileRow | undefined
+  if (!row) return null
+  let paymentMethods: string[] = []
+  try {
+    const parsed = JSON.parse(row.payment_methods_json)
+    if (Array.isArray(parsed)) {
+      paymentMethods = parsed.filter((v): v is string => typeof v === 'string')
+    }
+  } catch {
+    paymentMethods = []
+  }
+  return {
+    businessName: row.business_name,
+    businessType: row.business_type,
+    paymentMethods,
+    inventoryNotes: row.inventory_notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+}
+
+export function saveBusinessProfile(input: SaveBusinessProfileInput): BusinessProfileRecord {
+  const db = getDatabase()
+  const businessName = input.businessName.trim() || 'Usaha Saya'
+  const businessType = input.businessType.trim() || 'Lainnya'
+  const paymentMethods = Array.isArray(input.paymentMethods)
+    ? input.paymentMethods.map((v) => v.trim()).filter(Boolean)
+    : []
+  const inventoryNotes = (input.inventoryNotes ?? '').trim()
+
+  db.prepare(`
+    INSERT INTO business_profile (
+      id, business_name, business_type, payment_methods_json, inventory_notes
+    ) VALUES (1, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      business_name = excluded.business_name,
+      business_type = excluded.business_type,
+      payment_methods_json = excluded.payment_methods_json,
+      inventory_notes = excluded.inventory_notes,
+      updated_at = datetime('now')
+  `).run(businessName, businessType, JSON.stringify(paymentMethods), inventoryNotes)
+
+  return getBusinessProfile()!
 }
 
 export function resetDemoDatabase(): DatabaseSummary {

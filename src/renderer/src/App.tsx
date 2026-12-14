@@ -3,10 +3,12 @@ import type {
   ApprovalQueueRecord,
   ApprovalStatus,
   AuditLogRecord,
+  BusinessProfileRecord,
   DatabaseSummary,
   DocumentRecord,
   InventoryItemRecord,
   PurchaseOrderRecord,
+  SaveBusinessProfileInput,
   TransactionRecord
 } from '@shared/db'
 import {
@@ -25,6 +27,7 @@ import { FloatingSidebar } from './components/FloatingSidebar'
 import { HomeWelcome } from './components/HomeWelcome'
 import { InventoryPage } from './components/InventoryPage'
 import { LocalInfoModal } from './components/LocalInfoModal'
+import { OnboardingWizard } from './components/OnboardingWizard'
 import { TaskThreadView } from './components/TaskThreadView'
 import { TwoTierComposer } from './components/TwoTierComposer'
 import type {
@@ -35,111 +38,15 @@ import type {
   ThreadMessage
 } from './types/shell'
 
-const RECENTS_STORAGE_KEY = 'astrolabe:recent-sessions:v1'
+const RECENTS_STORAGE_KEY = 'astrolabe:recent-sessions:v2'
 const MAX_CSV_CHARS = 16000
-
-const INITIAL_SESSIONS: RecentSession[] = [
-  {
-    id: 'task-reconcile',
-    approvalId: 'APR-01',
-    artifactType: 'reconciliation',
-    title: 'Rekonsiliasi QRIS Desember',
-    timestampLabel: '12 Des',
-    mode: 'ask',
-    model: AVAILABLE_MODELS[0],
-    status: 'pending_approval',
-    statusLabel: 'Menunggu persetujuan',
-    messages: [
-      {
-        id: 'msg-rec-1',
-        role: 'user',
-        content:
-          'Cocokkan mutasi QRIS Desember dengan rekap kasir Kedai Kopi Pagi dan siapkan draf laporan Laba Rugi.',
-        attachments: [
-          {
-            id: 'att-rec-1',
-            name: 'mutasi-qris-des2026.csv',
-            sizeLabel: '14 KB'
-          }
-        ],
-        createdAt: '12 Des'
-      },
-      {
-        id: 'msg-rec-2',
-        role: 'assistant',
-        content:
-          'Sebesar Rp18.450.000 sudah cocok penuh dengan rekap kasir. Ditemukan 2 pos selisih (Settlement QRIS Tertunda #44 dan Belanja Es Batu & Cup Darurat) yang menunggu persetujuanmu di panel kanan sebelum jurnal diperbarui dan Laporan Laba Rugi diterbitkan.',
-        toolCalls: [
-          {
-            id: 'tc-rec-1',
-            title: 'Rekonsiliasi Mutasi QRIS & Kasir',
-            status: 'completed',
-            ms: 38,
-            summary: 'Rp18.450.000 cocok · 2 pos selisih terdeteksi'
-          },
-          {
-            id: 'tc-rec-2',
-            title: 'Ajukan Pembaruan Jurnal & Laba Rugi',
-            status: 'waiting_hitl',
-            approvalId: 'APR-01',
-            summary: 'Menunggu persetujuan pemilik di panel kanan'
-          }
-        ],
-        createdAt: '12 Des'
-      }
-    ]
-  },
-  {
-    id: 'task-po',
-    approvalId: 'APR-02',
-    artifactType: 'purchase_order',
-    title: 'Draf PO Kopi & Susu Barista',
-    timestampLabel: '12 Des',
-    mode: 'ask',
-    model: AVAILABLE_MODELS[1],
-    status: 'pending_approval',
-    statusLabel: 'Menunggu persetujuan',
-    messages: [
-      {
-        id: 'msg-po-1',
-        role: 'user',
-        content:
-          'Periksa stok bahan baku yang menipis menjelang akhir pekan dan susun draf Purchase Order ke pemasok.',
-        createdAt: '12 Des'
-      },
-      {
-        id: 'msg-po-2',
-        role: 'assistant',
-        content:
-          'Ditemukan 2 bahan baku kritis di bawah batas aman: Biji Kopi Arabika Gayo (3 kg) dan Susu UHT Barista (8 karton). Draf Purchase Order sudah siap di panel kanan—kamu bisa menyesuaikan jumlah pesanan sebelum menyetujui.',
-        toolCalls: [
-          {
-            id: 'tc-po-1',
-            title: 'Cek Stok Bahan Baku Lokal',
-            status: 'completed',
-            ms: 21,
-            summary: '2 dari 4 SKU berada di bawah batas stok minimum'
-          },
-          {
-            id: 'tc-po-2',
-            title: 'Susun Draf Purchase Order',
-            status: 'waiting_hitl',
-            approvalId: 'APR-02',
-            summary: 'Menunggu persetujuan pemilik di panel kanan'
-          }
-        ],
-        createdAt: '12 Des'
-      }
-    ]
-  }
-]
 
 function loadStoredSessions(): RecentSession[] {
   try {
     const raw = window.localStorage.getItem(RECENTS_STORAGE_KEY)
-    if (!raw) return INITIAL_SESSIONS
+    if (!raw) return []
     const parsed = JSON.parse(raw) as RecentSession[]
-    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_SESSIONS
+    if (!Array.isArray(parsed) || parsed.length === 0) return []
     return parsed.map((session) => ({
       ...session,
       status: session.status === 'streaming' ? 'completed' : (session.status ?? 'completed'),
@@ -148,7 +55,7 @@ function loadStoredSessions(): RecentSession[] {
         : []
     }))
   } catch {
-    return INITIAL_SESSIONS
+    return []
   }
 }
 
@@ -198,6 +105,8 @@ export default function App() {
 
   const [appInfo, setAppInfo] = useState<AstrolabeAppInfo | null>(null)
   const [dbSummary, setDbSummary] = useState<DatabaseSummary | null>(null)
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfileRecord | null>(null)
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [approvals, setApprovals] = useState<ApprovalQueueRecord[]>([])
   const [transactions, setTransactions] = useState<TransactionRecord[]>([])
   const [inventory, setInventory] = useState<InventoryItemRecord[]>([])
@@ -213,6 +122,8 @@ export default function App() {
 
   const [resettingDemo, setResettingDemo] = useState(false)
   const [localInfoOpen, setLocalInfoOpen] = useState(false)
+  const [onboardingActive, setOnboardingActive] = useState(false)
+  const [enteredFromOnboarding, setEnteredFromOnboarding] = useState(false)
 
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const streamingTargetRef = useRef<{ sessionId: string; assistantMessageId: string } | null>(null)
@@ -248,23 +159,39 @@ export default function App() {
     const bridge = window.astrolabe
     if (!bridge) {
       setWorkspaceLoading(false)
+      setProfileLoaded(true)
       return null
     }
     try {
-      const [info, summary, currentMode, approvalList, txList, invList, poList, docList, auditList] =
-        await Promise.all([
-          bridge.getAppInfo(),
-          bridge.db.getSummary(),
-          bridge.db.mode(),
-          bridge.db.listApprovals(),
-          bridge.db.listTransactions(),
-          bridge.db.listInventory(),
-          bridge.db.listPurchaseOrders(),
-          bridge.db.listDocuments(),
-          bridge.db.listAuditLogs(30)
-        ])
+      const [
+        info,
+        summary,
+        profile,
+        currentMode,
+        approvalList,
+        txList,
+        invList,
+        poList,
+        docList,
+        auditList
+      ] = await Promise.all([
+        bridge.getAppInfo(),
+        bridge.db.getSummary(),
+        bridge.db.getBusinessProfile(),
+        bridge.db.mode(),
+        bridge.db.listApprovals(),
+        bridge.db.listTransactions(),
+        bridge.db.listInventory(),
+        bridge.db.listPurchaseOrders(),
+        bridge.db.listDocuments(),
+        bridge.db.listAuditLogs(30)
+      ])
       setAppInfo(info)
       setDbSummary(summary)
+      setBusinessProfile(profile)
+      if (!profile) {
+        setOnboardingActive(true)
+      }
       setMode(currentMode)
       setApprovals(approvalList)
       setTransactions(txList)
@@ -275,6 +202,7 @@ export default function App() {
       return { approvalList }
     } finally {
       setWorkspaceLoading(false)
+      setProfileLoaded(true)
     }
   }, [])
 
@@ -632,7 +560,7 @@ export default function App() {
     setPrompt((prev) =>
       prev.trim()
         ? prev
-        : `Cocokkan mutasi dari ${picked.name} dengan catatan kasir lokal Kedai Kopi Pagi dan laporkan jika ada selisih.`
+        : `Cocokkan mutasi dari ${picked.name} dengan catatan kasir lokal dan laporkan jika ada selisih.`
     )
     setActiveSection('home')
     setActiveSessionId(null)
@@ -912,6 +840,20 @@ export default function App() {
     }
   }
 
+  const handleSaveBusinessProfile = async (input: SaveBusinessProfileInput) => {
+    setEnteredFromOnboarding(true)
+    if (window.astrolabe?.db) {
+      const saved = await window.astrolabe.db.saveBusinessProfile(input)
+      setBusinessProfile(saved)
+    } else {
+      setBusinessProfile({
+        ...input,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      })
+    }
+  }
+
   const handleResetDemo = async () => {
     setResettingDemo(true)
     try {
@@ -931,7 +873,7 @@ export default function App() {
       } catch {
         // Ignore storage errors.
       }
-      setRecentSessions(INITIAL_SESSIONS)
+      setRecentSessions([])
       setActiveSessionId(null)
       setSelectedApprovalId(null)
       setArtifactPanelOpen(false)
@@ -952,6 +894,7 @@ export default function App() {
           approvals={approvals}
           auditLogs={auditLogs}
           loading={workspaceLoading}
+          workspaceName={workspaceName}
           onReviewApproval={handleReviewApproval}
           onStartNewTask={() => {
             handleSelectSection('home')
@@ -966,6 +909,7 @@ export default function App() {
         <BookkeepingPage
           transactions={transactions}
           loading={workspaceLoading}
+          workspaceName={workspaceName}
           onReviewDiscrepancy={handleReviewDiscrepancy}
         />
       )
@@ -978,6 +922,7 @@ export default function App() {
           purchaseOrders={purchaseOrders}
           approvals={approvals}
           loading={workspaceLoading}
+          workspaceName={workspaceName}
           onDraftPoWithAgent={handleDraftPoWithAgent}
           onReviewApproval={handleReviewApproval}
         />
@@ -988,8 +933,19 @@ export default function App() {
       <DocumentsPage
         documents={documents}
         loading={workspaceLoading}
+        workspaceName={workspaceName}
         onImportCsv={handleImportCsvFromDocuments}
       />
+    )
+  }
+
+  const workspaceName = businessProfile?.businessName || 'Workspace Lokal'
+
+  if (!profileLoaded) {
+    return (
+      <div className="relative h-screen w-screen overflow-hidden bg-canvas text-ink-primary">
+        <div className="canvas-dots" />
+      </div>
     )
   }
 
@@ -997,19 +953,33 @@ export default function App() {
     <div className="relative h-screen w-screen overflow-hidden flex bg-canvas text-ink-primary">
       <div className="canvas-dots" />
 
-      <FloatingSidebar
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
-        onFocusComposer={focusComposer}
-        activeSection={activeSection}
-        onSelectSection={handleSelectSection}
-        pendingApprovalsCount={pendingApprovalsCount}
-        recentSessions={recentSessions}
-        activeSessionId={activeSessionId}
-        onSelectSession={handleSelectSession}
-        onResetDemo={handleResetDemo}
-        resettingDemo={resettingDemo}
-      />
+      {onboardingActive && (
+        <OnboardingWizard
+          onComplete={handleSaveBusinessProfile}
+          onExitComplete={() => setOnboardingActive(false)}
+        />
+      )}
+
+      {businessProfile && (
+        <div
+          className={`relative z-10 flex flex-1 min-w-0 h-full ${
+            enteredFromOnboarding ? 'animate-workspace-enter-delayed' : 'animate-workspace-enter'
+          }`}
+        >
+          <FloatingSidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+            onFocusComposer={focusComposer}
+            activeSection={activeSection}
+            onSelectSection={handleSelectSection}
+            pendingApprovalsCount={pendingApprovalsCount}
+            recentSessions={recentSessions}
+            activeSessionId={activeSessionId}
+            onSelectSession={handleSelectSession}
+            onResetDemo={handleResetDemo}
+            resettingDemo={resettingDemo}
+            workspaceName={workspaceName}
+          />
 
       <main className="flex-1 min-w-0 relative z-10 h-full flex flex-col overflow-hidden">
         {activeSection !== 'home' ? (
@@ -1040,6 +1010,7 @@ export default function App() {
                 onChangeModel={setModel}
                 onSubmit={handleSubmitPrompt}
                 busy={agentBusy}
+                workspaceName={workspaceName}
               />
             </div>
           </div>
@@ -1060,6 +1031,7 @@ export default function App() {
               onChangeModel={setModel}
               onSubmit={handleSubmitPrompt}
               busy={agentBusy}
+              workspaceName={workspaceName}
             />
           </div>
         )}
@@ -1083,6 +1055,8 @@ export default function App() {
         dbSummary={dbSummary}
         mode={mode}
       />
+        </div>
+      )}
     </div>
   )
 }

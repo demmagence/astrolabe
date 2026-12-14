@@ -4,6 +4,7 @@ import type { TransactionRecord } from '@shared/db'
 interface BookkeepingPageProps {
   transactions: TransactionRecord[]
   loading: boolean
+  workspaceName?: string
   onReviewDiscrepancy: (tx: TransactionRecord) => void
 }
 
@@ -17,6 +18,7 @@ function formatRupiah(amount: number, showPlus = false): string {
 export function BookkeepingPage({
   transactions,
   loading,
+  workspaceName = 'Workspace Lokal',
   onReviewDiscrepancy
 }: BookkeepingPageProps) {
   const netBalance = transactions.reduce((sum, tx) => sum + tx.amount, 0)
@@ -35,7 +37,7 @@ export function BookkeepingPage({
               Pembukuan &amp; QRIS
             </h1>
             <p className="text-[13px] text-ink-secondary mt-1">
-              Ringkasan kas lokal dan pencocokan mutasi QRIS · Kedai Kopi Pagi
+              Ringkasan kas lokal dan pencocokan mutasi QRIS · {workspaceName}
             </p>
           </div>
 
@@ -108,7 +110,7 @@ export function BookkeepingPage({
             <h2 className="text-[12px] font-medium uppercase tracking-[0.06em] text-ink-muted">
               Catatan Transaksi QRIS &amp; Kas
             </h2>
-            <span className="text-[11.5px] text-ink-muted">Sumber: kedai-kopi-pagi.sqlite</span>
+            <span className="text-[11.5px] text-ink-muted">Sumber: astrolabe.sqlite</span>
           </div>
 
           <div className="rounded-2xl bg-floating border border-hairline shadow-[0_12px_32px_rgba(0,0,0,0.35)] overflow-hidden">

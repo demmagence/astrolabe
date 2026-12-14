@@ -70,7 +70,7 @@ export function LocalInfoModal({
             <Database className="w-4 h-4 text-brass shrink-0 mt-0.5" />
             <div className="text-[12.5px] leading-relaxed text-ink-secondary">
               <div className="font-medium text-ink-primary mb-0.5">
-                SQLite Local-First (kedai-kopi-pagi.sqlite)
+                SQLite Local-First (astrolabe.sqlite)
               </div>
               Buku kas, mutasi QRIS, stok bahan baku, dan jejak audit disimpan langsung di komputer
               ini tanpa mengunggah pembukuan ke cloud.

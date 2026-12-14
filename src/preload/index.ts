@@ -41,7 +41,9 @@ const astrolabeApi: AstrolabeApi = {
       ipcRenderer.invoke(IPC_CHANNELS.DB_RESOLVE_APPROVAL, id, decision, revisionNote, quantities),
     listAuditLogs: (limit?: number) => ipcRenderer.invoke(IPC_CHANNELS.DB_LIST_AUDIT_LOGS, limit),
     listDocuments: () => ipcRenderer.invoke(IPC_CHANNELS.DB_LIST_DOCUMENTS),
-    resetDemoData: () => ipcRenderer.invoke(IPC_CHANNELS.DB_RESET_DEMO)
+    resetDemoData: () => ipcRenderer.invoke(IPC_CHANNELS.DB_RESET_DEMO),
+    getBusinessProfile: () => ipcRenderer.invoke(IPC_CHANNELS.DB_GET_PROFILE),
+    saveBusinessProfile: (input) => ipcRenderer.invoke(IPC_CHANNELS.DB_SAVE_PROFILE, input)
   }
 }
 

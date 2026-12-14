@@ -29,6 +29,7 @@ interface TwoTierComposerProps {
   onChangeModel: (model: AstrolabeModelId) => void
   onSubmit: () => void
   busy?: boolean
+  workspaceName?: string
 }
 
 const MODE_OPTIONS: Array<{
@@ -61,7 +62,8 @@ export function TwoTierComposer({
   model,
   onChangeModel,
   onSubmit,
-  busy = false
+  busy = false,
+  workspaceName = 'Workspace Lokal'
 }: TwoTierComposerProps) {
   const modelList = models.length > 0 ? models : DEFAULT_MODELS
   const selectedModel =
@@ -193,7 +195,7 @@ export function TwoTierComposer({
       <div className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-2 text-[12px]">
         <div className="inline-flex items-center gap-1.5 text-ink-secondary font-medium">
           <Store className="w-3.5 h-3.5 text-brass shrink-0" />
-          <span>Kedai Kopi Pagi</span>
+          <span>{workspaceName}</span>
         </div>
 
         <div className="flex items-center gap-1.5">

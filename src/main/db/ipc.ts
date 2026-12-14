@@ -35,10 +35,13 @@ export function registerDatabaseIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.DB_LIST_DOCUMENTS, () => repo.listDocuments())
 
+  ipcMain.handle(IPC_CHANNELS.DB_GET_PROFILE, () => repo.getBusinessProfile())
+  ipcMain.handle(IPC_CHANNELS.DB_SAVE_PROFILE, (_e, input) => repo.saveBusinessProfile(input))
+
   ipcMain.handle(IPC_CHANNELS.DB_RESET_DEMO, async () => {
     repo.requireWritable()
     const { response } = await dialog.showMessageBox({
-      message: 'Ganti seluruh data dan riwayat dengan data demo?',
+      message: 'Hapus seluruh data dan riwayat lokal untuk memulai workspace kosong?',
       buttons: ['Batal', 'Setujui'],
       defaultId: 0,
       cancelId: 0

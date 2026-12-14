@@ -18,6 +18,7 @@ interface InventoryPageProps {
   purchaseOrders: PurchaseOrderRecord[]
   approvals: ApprovalQueueRecord[]
   loading: boolean
+  workspaceName?: string
   onDraftPoWithAgent: (items: InventoryItemRecord[]) => void
   onReviewApproval: (approval: ApprovalQueueRecord) => void
 }
@@ -64,6 +65,7 @@ export function InventoryPage({
   purchaseOrders,
   approvals,
   loading,
+  workspaceName = 'Workspace Lokal',
   onDraftPoWithAgent,
   onReviewApproval
 }: InventoryPageProps) {
@@ -91,7 +93,7 @@ export function InventoryPage({
               Stok &amp; PO Supplier
             </h1>
             <p className="text-[13px] text-ink-secondary mt-1">
-              Pemantauan stok bahan baku minimum dan riwayat Purchase Order · Kedai Kopi Pagi
+              Pemantauan stok bahan baku minimum dan riwayat Purchase Order · {workspaceName}
             </p>
           </div>
 
