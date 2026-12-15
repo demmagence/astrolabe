@@ -62,7 +62,7 @@ function getActorLabel(actor: string): string {
 }
 
 function formatTimestamp(raw: string): string {
-  if (!raw) return '—'
+  if (!raw) return '-'
   const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`
   const date = new Date(normalized)
   if (Number.isNaN(date.getTime())) return raw
