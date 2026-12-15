@@ -53,7 +53,7 @@ function linesFor(doc: z.infer<typeof document>) {
   return [
     po.poNumber,
     po.supplierName,
-    ...po.items.map((i) => i.name + ' — ' + i.qty + ' ' + i.unit + ' × ' + rp(i.unitPrice)),
+    ...po.items.map((i) => i.name + ' - ' + i.qty + ' ' + i.unit + ' × ' + rp(i.unitPrice)),
     'Total ' + rp(po.totalAmount)
   ]
 }
@@ -92,8 +92,8 @@ async function printPdf(draft: z.infer<typeof document>) {
   const businessLabel = repo.getBusinessProfile()?.businessName || 'Astrolabe'
   const subtitle =
     draft.type === 'profit_loss'
-      ? `Laporan Laba Rugi — ${businessLabel}`
-      : `Purchase Order — ${businessLabel}`
+      ? `Laporan Laba Rugi - ${businessLabel}`
+      : `Purchase Order - ${businessLabel}`
   const content = lines
     .join('\n\n')
     .replaceAll('&', '&amp;')
@@ -221,14 +221,31 @@ export async function decide(
   let reconciliationPdf: { title: string; buffer: Buffer } | null = null
   if (decision === 'approved' && entry.actionType === 'reconciliation') {
     const statusById = new Map<string, 'matched' | 'discrepancy'>()
+    const newTransactions: ReturnType<typeof repo.listTransactions> = []
     for (const row of adjustments(entry)) {
-      if (!row.transactionId) continue
-      statusById.set(row.transactionId, entry.payload.report ? row.status : 'matched')
+      if (row.transactionId) {
+        statusById.set(row.transactionId, entry.payload.report ? row.status : 'matched')
+      } else if ('date' in row && typeof row.date === 'string' && typeof row.amount === 'number') {
+        const ref = 'bankReference' in row ? row.bankReference : undefined
+        newTransactions.push({
+          id: ref || `QRIS-${row.date}`,
+          txDate: row.date,
+          description: ref ? `Mutasi QRIS (${ref})` : 'Mutasi QRIS',
+          source: 'QRIS',
+          amount: row.amount,
+          status: 'matched',
+          note: 'Rekonsiliasi ' + id,
+          createdAt: new Date().toISOString()
+        })
+      }
     }
-    const projectedTransactions = repo.listTransactions().map((tx) => {
-      const nextStatus = statusById.get(tx.id)
-      return nextStatus ? { ...tx, status: nextStatus } : tx
-    })
+    const projectedTransactions = [
+      ...repo.listTransactions().map((tx) => {
+        const nextStatus = statusById.get(tx.id)
+        return nextStatus ? { ...tx, status: nextStatus } : tx
+      }),
+      ...newTransactions
+    ]
     const report = computeProfitLossSummary(projectedTransactions)
     const docTitle =
       typeof entry.payload.outputDocumentTitle === 'string' &&
@@ -277,7 +294,7 @@ export async function decide(
           )
           .run(decision, revision, id, JSON.stringify(entry.payload))
         if (!claim.changes) throw new Error('Proposal sudah berubah.')
-        let summary = entry.title + ' — ' + (revision ?? entry.summary)
+        let summary = entry.title + ' - ' + (revision ?? entry.summary)
         if (decision === 'approved') {
           const folder = join(app.getPath('documents'), 'Astrolabe')
           const today = new Date().toISOString().slice(0, 10)
@@ -300,7 +317,21 @@ export async function decide(
           if (entry.actionType === 'reconciliation') {
             const transactions = new Map(repo.listTransactions().map((t) => [t.id, t]))
             for (const row of adjustments(entry)) {
-              if (!row.transactionId) continue
+              if (!row.transactionId) {
+                if ('date' in row && typeof row.date === 'string' && typeof row.amount === 'number') {
+                  const ref = 'bankReference' in row ? row.bankReference : undefined
+                  repo.upsertTransaction({
+                    id: ref || undefined,
+                    txDate: row.date,
+                    description: ref ? `Mutasi QRIS (${ref})` : 'Mutasi QRIS',
+                    source: 'QRIS',
+                    amount: row.amount,
+                    status: 'matched',
+                    note: 'Rekonsiliasi ' + id
+                  })
+                }
+                continue
+              }
               const tx = transactions.get(row.transactionId)
               const expected =
                 row.registerAmount ?? (row.status === 'matched' ? row.amount : undefined)
@@ -343,7 +374,7 @@ export async function decide(
               createdDate: today
             })
             entry.payload.filePath = path
-            summary = entry.title + ' — ' + path
+            summary = entry.title + ' - ' + path
           }
           db.prepare('UPDATE approval_queue SET payload_json=? WHERE id=?').run(
             JSON.stringify(entry.payload),
