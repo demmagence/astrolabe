@@ -1,5 +1,5 @@
 import { approvalMode, decide, preview } from './approval'
-import { dialog, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
 import type { ApprovalStatus } from '@shared/db'
 import { IPC_CHANNELS } from '@shared/ipc'
 import * as repo from './repository'
@@ -38,15 +38,7 @@ export function registerDatabaseIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.DB_GET_PROFILE, () => repo.getBusinessProfile())
   ipcMain.handle(IPC_CHANNELS.DB_SAVE_PROFILE, (_e, input) => repo.saveBusinessProfile(input))
 
-  ipcMain.handle(IPC_CHANNELS.DB_RESET_DEMO, async () => {
-    repo.requireWritable()
-    const { response } = await dialog.showMessageBox({
-      message: 'Hapus seluruh data dan riwayat lokal untuk memulai workspace kosong?',
-      buttons: ['Batal', 'Setujui'],
-      defaultId: 0,
-      cancelId: 0
-    })
-    if (response !== 1) return repo.getDatabaseSummary()
+  ipcMain.handle(IPC_CHANNELS.DB_RESET_DEMO, () => {
     repo.requireWritable()
     return repo.resetDemoDatabase()
   })

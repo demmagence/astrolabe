@@ -109,6 +109,7 @@ export interface AstrolabeAppInfo {
   arch: string
   isPackaged: boolean
   userDataPath: string
+  documentsPath?: string
 }
 
 export interface AstrolabePingResult {

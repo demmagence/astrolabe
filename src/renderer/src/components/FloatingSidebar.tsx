@@ -7,6 +7,7 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  Settings,
   ShieldCheck
 } from 'lucide-react'
 import astrolabeLogo from '../assets/astrolabe-logo.png'
@@ -225,11 +226,11 @@ export function FloatingSidebar({
         </div>
       </div>
 
-      <div className="px-2.5 pb-2.5 pt-1">
+      <div className="px-2.5 pb-2.5 pt-1 flex items-center gap-1">
         <button
           type="button"
           onClick={() => onSelectSection('profile')}
-          className={`w-full px-2.5 py-2 rounded-[10px] transition-colors flex items-center gap-2.5 min-w-0 text-left ${
+          className={`flex-1 px-2.5 py-2 rounded-[10px] transition-colors flex items-center gap-2.5 min-w-0 text-left ${
             activeSection === 'profile'
               ? 'bg-active text-ink-primary'
               : 'text-ink-secondary hover:text-ink-primary hover:bg-white/[0.045]'
@@ -249,6 +250,20 @@ export function FloatingSidebar({
           <div className="text-[12.5px] font-medium text-ink-primary truncate">
             {workspaceName}
           </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectSection('settings')}
+          title="Pengaturan"
+          aria-label="Pengaturan"
+          className={`w-9 h-9 rounded-[10px] shrink-0 flex items-center justify-center transition-colors ${
+            activeSection === 'settings'
+              ? 'bg-active text-ink-primary'
+              : 'text-ink-muted hover:text-ink-primary hover:bg-white/[0.045]'
+          }`}
+        >
+          <Settings className="w-4 h-4" />
         </button>
       </div>
         </aside>

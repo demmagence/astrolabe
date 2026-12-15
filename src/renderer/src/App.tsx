@@ -31,6 +31,7 @@ import { HomeWelcome } from './components/HomeWelcome'
 import { InventoryPage } from './components/InventoryPage'
 import { LocalInfoModal } from './components/LocalInfoModal'
 import { OnboardingWizard } from './components/OnboardingWizard'
+import { SettingsPage } from './components/SettingsPage'
 import { TaskThreadView } from './components/TaskThreadView'
 import { TwoTierComposer } from './components/TwoTierComposer'
 import type {
@@ -42,7 +43,18 @@ import type {
 } from './types/shell'
 
 const RECENTS_STORAGE_KEY = 'astrolabe:recent-sessions:v2'
+const DEFAULT_MODEL_STORAGE_KEY = 'astrolabe:default-model:v1'
 const MAX_CSV_CHARS = 16000
+
+function loadStoredDefaultModel(): AstrolabeModelId {
+  try {
+    const saved = window.localStorage.getItem(DEFAULT_MODEL_STORAGE_KEY)
+    if (saved && saved.trim().length > 0) return saved
+  } catch {
+    // Ignore storage access errors.
+  }
+  return AVAILABLE_MODELS[0]
+}
 
 function inferSessionUpdatedAt(session: RecentSession): number | undefined {
   if (typeof session.updatedAt === 'number' && Number.isFinite(session.updatedAt)) {
@@ -132,7 +144,7 @@ export default function App() {
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
   const [mode, setMode] = useState<HitlMode>('ask')
   const [availableModels, setAvailableModels] = useState<AgentModel[]>(DEFAULT_MODELS)
-  const [model, setModel] = useState<AstrolabeModelId>(AVAILABLE_MODELS[0])
+  const [model, setModel] = useState<AstrolabeModelId>(loadStoredDefaultModel)
 
   const [appInfo, setAppInfo] = useState<AstrolabeAppInfo | null>(null)
   const [dbSummary, setDbSummary] = useState<DatabaseSummary | null>(null)
@@ -640,7 +652,7 @@ export default function App() {
   }
 
   const handleChangeMode = (nextMode: HitlMode) => {
-    if (activeSessionId) {
+    if (activeSection === 'home' && activeSessionId) {
       setRecentSessions((prev) =>
         prev.map((session) =>
           session.id === activeSessionId ? { ...session, mode: nextMode } : session
@@ -655,7 +667,7 @@ export default function App() {
   }
 
   const handleChangeModel = (nextModel: AstrolabeModelId) => {
-    if (activeSessionId) {
+    if (activeSection === 'home' && activeSessionId) {
       setRecentSessions((prev) =>
         prev.map((session) =>
           session.id === activeSessionId ? { ...session, model: nextModel } : session
@@ -663,6 +675,11 @@ export default function App() {
       )
     } else {
       setModel(nextModel)
+      try {
+        window.localStorage.setItem(DEFAULT_MODEL_STORAGE_KEY, nextModel)
+      } catch {
+        // Ignore storage errors.
+      }
     }
   }
 
@@ -985,8 +1002,70 @@ export default function App() {
     }
   }
 
+  const handleClearChatHistory = () => {
+    setRecentSessions([])
+    setActiveSessionId(null)
+    setArtifactPanelOpen(false)
+    try {
+      window.localStorage.removeItem(RECENTS_STORAGE_KEY)
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  const handleDeleteSession = (sessionId: string) => {
+    setRecentSessions((prev) => prev.filter((item) => item.id !== sessionId))
+    if (activeSessionId === sessionId) {
+      setActiveSessionId(null)
+      setSelectedApprovalId(null)
+      setArtifactPanelOpen(false)
+    }
+  }
+
+  const handleResetAllData = async () => {
+    if (window.astrolabe?.db) {
+      await window.astrolabe.db.resetDemoData()
+      const profile = await window.astrolabe.db.getBusinessProfile()
+      if (profile) {
+        return
+      }
+    }
+    setRecentSessions([])
+    try {
+      window.localStorage.removeItem(RECENTS_STORAGE_KEY)
+      window.localStorage.removeItem(DEFAULT_MODEL_STORAGE_KEY)
+    } catch {
+      // Ignore storage errors.
+    }
+    setActiveSessionId(null)
+    setActiveSection('home')
+    setArtifactPanelOpen(false)
+    setBusinessProfile(null)
+    setOnboardingActive(true)
+    await loadWorkspaceData().catch(() => {
+      // Ignore reload failures after reset.
+    })
+  }
+
   const renderSectionOverview = () => {
     if (activeSection === 'home') return null
+
+    if (activeSection === 'settings') {
+      return (
+        <SettingsPage
+          mode={mode}
+          onChangeMode={handleChangeMode}
+          models={availableModels}
+          model={model}
+          onChangeModel={handleChangeModel}
+          appInfo={appInfo}
+          dbSummary={dbSummary}
+          chatCount={recentSessions.length}
+          onClearChatHistory={handleClearChatHistory}
+          onResetAllData={handleResetAllData}
+        />
+      )
+    }
 
     if (activeSection === 'profile' && businessProfile) {
       return (
@@ -1119,6 +1198,7 @@ export default function App() {
               artifactPanelOpen={artifactPanelOpen}
               onToggleArtifactPanel={() => setArtifactPanelOpen((prev) => !prev)}
               onOpenArtifact={handleOpenArtifact}
+              onDeleteSession={handleDeleteSession}
             />
 
             <div className="pt-3 flex justify-center shrink-0">

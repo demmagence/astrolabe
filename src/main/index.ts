@@ -88,7 +88,8 @@ function registerIpcHandlers(): void {
       platform: process.platform,
       arch: process.arch,
       isPackaged: app.isPackaged,
-      userDataPath: app.getPath('userData')
+      userDataPath: app.getPath('userData'),
+      documentsPath: join(app.getPath('documents'), 'Astrolabe')
     }
   })
 
@@ -159,6 +160,10 @@ function registerIpcHandlers(): void {
     async (_event, filePath: unknown): Promise<OpenFileResult> => {
       if (typeof filePath !== 'string' || !filePath.trim()) {
         return { ok: false, error: 'Lokasi file lokal belum tersedia.' }
+      }
+      const docsFolder = join(app.getPath('documents'), 'Astrolabe')
+      if (filePath === docsFolder && !existsSync(filePath)) {
+        mkdirSync(filePath, { recursive: true })
       }
       if (!existsSync(filePath)) {
         return { ok: false, error: 'File tidak ditemukan di lokasi penyimpanan lokal.' }

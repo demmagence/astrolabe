@@ -1,7 +1,14 @@
 import type { ApprovalActionType } from '@shared/db'
 import type { AstrolabeModelId, HitlMode } from '@shared/ipc'
 
-export type NavSection = 'home' | 'approvals' | 'bookkeeping' | 'inventory' | 'documents' | 'profile'
+export type NavSection =
+  | 'home'
+  | 'approvals'
+  | 'bookkeeping'
+  | 'inventory'
+  | 'documents'
+  | 'profile'
+  | 'settings'
 
 export interface ComposerAttachment {
   id: string
