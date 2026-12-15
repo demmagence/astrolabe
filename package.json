@@ -1,7 +1,7 @@
 {
   "name": "astrolabe",
   "version": "0.1.0",
-  "description": "Astrolabe — Aplikasi desktop local-first berbasis agen AI untuk UMKM Indonesia",
+  "description": "Astrolabe - Aplikasi desktop local-first berbasis agen AI untuk UMKM Indonesia",
   "main": "./out/main/index.js",
   "author": "Tim Astrolabe",
   "license": "MIT",
