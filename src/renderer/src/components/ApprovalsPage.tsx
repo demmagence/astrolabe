@@ -1,4 +1,4 @@
-import { ArrowUpRight, CheckCircle2, Clock, History, Plus, ShieldCheck } from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, Clock, History } from 'lucide-react'
 import type { ApprovalActionType, ApprovalQueueRecord, AuditLogRecord } from '@shared/db'
 
 interface ApprovalsPageProps {
@@ -7,7 +7,7 @@ interface ApprovalsPageProps {
   loading: boolean
   workspaceName?: string
   onReviewApproval: (approval: ApprovalQueueRecord) => void
-  onStartNewTask: () => void
+  onStartNewTask?: () => void
 }
 
 function getActionLabel(actionType: ApprovalActionType | string): string {
@@ -55,12 +55,6 @@ function getDecisionStyle(decision: string): { label: string; className: string 
   }
 }
 
-function getActorLabel(actor: string): string {
-  if (actor === 'owner') return 'Pemilik'
-  if (actor === 'system') return 'Sistem'
-  return actor
-}
-
 function formatTimestamp(raw: string): string {
   if (!raw) return '-'
   const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`
@@ -79,8 +73,7 @@ export function ApprovalsPage({
   auditLogs,
   loading,
   workspaceName = 'usaha kamu',
-  onReviewApproval,
-  onStartNewTask
+  onReviewApproval
 }: ApprovalsPageProps) {
   const pendingApprovals = approvals.filter((item) => item.status === 'pending_approval')
 
@@ -98,21 +91,6 @@ export function ApprovalsPage({
               tinjauan pemilik.
             </p>
           </div>
-
-          <div
-            className={`shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[12px] font-medium tabular-nums border ${
-              pendingApprovals.length > 0
-                ? 'bg-brass/15 text-[#D09B48] border-[#D09B48]/30'
-                : 'bg-teal-slate/30 text-[#6FA6A2] border-[#6FA6A2]/25'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {pendingApprovals.length > 0
-                ? `${pendingApprovals.length} menunggu ditinjau`
-                : 'Semua telah ditinjau'}
-            </span>
-          </div>
         </header>
 
         {/* Antrean Pending Approval */}
@@ -123,9 +101,7 @@ export function ApprovalsPage({
             </div>
           ) : pendingApprovals.length === 0 ? (
             <div className="rounded-2xl bg-floating border border-hairline px-6 py-10 shadow-[0_12px_32px_rgba(0,0,0,0.35)] flex flex-col items-center text-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-teal-slate/30 border border-[#6FA6A2]/25 text-[#6FA6A2] flex items-center justify-center">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
+              <CheckCircle2 className="w-7 h-7 text-[#6FA6A2]" />
               <div className="max-w-[440px]">
                 <h2 className="font-display text-[20px] font-normal text-ink-primary">
                   Tidak ada draf yang menunggu persetujuan
@@ -135,14 +111,6 @@ export function ApprovalsPage({
                   tugas baru kapan saja saat ingin melakukan rekonsiliasi atau memeriksa stok.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onStartNewTask}
-                className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-composer-inner hover:bg-active border border-composer-border text-[12.5px] font-medium text-ink-primary transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5 text-brass" />
-                <span>Mulai tugas baru</span>
-              </button>
             </div>
           ) : (
             pendingApprovals.map((entry) => (
@@ -225,9 +193,6 @@ export function ApprovalsPage({
                           </span>
                           <span className="text-[11.5px] text-ink-secondary font-medium">
                             {getActionLabel(log.actionType)}
-                          </span>
-                          <span className="text-[11px] text-ink-muted">
-                            · {getActorLabel(log.actor)}
                           </span>
                         </div>
                         <p className="text-[12.5px] leading-relaxed text-ink-primary/90 break-words">
