@@ -35,7 +35,10 @@ export interface AgentModel {
   brand: ModelBrand
 }
 
+export const ASTROLABE_AUTO_MODEL_ID = 'astrolabe-auto'
+
 export const DEFAULT_MODELS: AgentModel[] = [
+  { id: ASTROLABE_AUTO_MODEL_ID, label: 'Astrolabe Auto', brand: 'astrolabe' },
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite', brand: 'google' },
   { id: 'openai/gpt-oss-120b', label: 'GPT OSS 120B', brand: 'openai' },
   { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B', brand: 'qwen' }
@@ -43,9 +46,21 @@ export const DEFAULT_MODELS: AgentModel[] = [
 
 export const AVAILABLE_MODELS = DEFAULT_MODELS.map((item) => item.id)
 
+export interface AgentHistoryMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 export interface AgentRequest {
   model: AstrolabeModelId
   prompt: string
+  history?: AgentHistoryMessage[]
+}
+
+export interface AgentTitleRequest {
+  model: AstrolabeModelId
+  prompt: string
+  assistantReply?: string
 }
 
 export type AgentEvent =
@@ -61,6 +76,7 @@ export type HitlMode = 'ask' | 'read_only'
 export const IPC_CHANNELS = {
   AGENT_MODELS: 'astrolabe:agent:models',
   AGENT_PROMPT: 'astrolabe:agent:prompt',
+  AGENT_TITLE: 'astrolabe:agent:title',
   AGENT_EVENT: 'astrolabe:agent:event',
   APP_INFO: 'astrolabe:app:info',
   APP_PING: 'astrolabe:app:ping',
@@ -143,6 +159,7 @@ export interface AstrolabeApi {
   agent: {
     listModels: () => Promise<AgentModel[]>
     prompt: (request: AgentRequest) => Promise<void>
+    generateTitle: (request: AgentTitleRequest) => Promise<string | null>
     subscribe: (callback: (event: AgentEvent) => void) => () => void
   }
   getAppInfo: () => Promise<AstrolabeAppInfo>

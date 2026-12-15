@@ -14,6 +14,7 @@ import type {
 import {
   AVAILABLE_MODELS,
   DEFAULT_MODELS,
+  type AgentHistoryMessage,
   type AgentModel,
   type AstrolabeAppInfo,
   type AstrolabeModelId,
@@ -42,6 +43,32 @@ import type {
 const RECENTS_STORAGE_KEY = 'astrolabe:recent-sessions:v2'
 const MAX_CSV_CHARS = 16000
 
+function inferSessionUpdatedAt(session: RecentSession): number | undefined {
+  if (typeof session.updatedAt === 'number' && Number.isFinite(session.updatedAt)) {
+    return session.updatedAt
+  }
+  const messages = Array.isArray(session.messages) ? session.messages : []
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const match = /^msg-[ua]-(\d+)$/.exec(messages[i].id)
+    if (match) return Number(match[1])
+  }
+  const taskMatch = /^task-(\d+)$/.exec(session.id)
+  return taskMatch ? Number(taskMatch[1]) : undefined
+}
+
+function formatRelativeTime(updatedAt?: number, now = Date.now(), fallback = 'Baru saja'): string {
+  if (!updatedAt || !Number.isFinite(updatedAt)) return fallback
+  const diff = Math.max(0, now - updatedAt)
+  if (diff < 60_000) return 'Baru saja'
+  const mins = Math.floor(diff / 60_000)
+  if (mins < 60) return `${mins} mnt lalu`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours} jam lalu`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days} hari lalu`
+  return new Date(updatedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+}
+
 function loadStoredSessions(): RecentSession[] {
   try {
     const raw = window.localStorage.getItem(RECENTS_STORAGE_KEY)
@@ -50,6 +77,7 @@ function loadStoredSessions(): RecentSession[] {
     if (!Array.isArray(parsed) || parsed.length === 0) return []
     return parsed.map((session) => ({
       ...session,
+      updatedAt: inferSessionUpdatedAt(session),
       status: session.status === 'streaming' ? 'completed' : (session.status ?? 'completed'),
       messages: Array.isArray(session.messages)
         ? session.messages.map((msg) => ({ ...msg, streaming: false }))
@@ -97,6 +125,7 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('home')
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [recentSessions, setRecentSessions] = useState<RecentSession[]>(loadStoredSessions)
+  const [nowTick, setNowTick] = useState(() => Date.now())
 
   const [prompt, setPrompt] = useState('')
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([])
@@ -128,6 +157,8 @@ export default function App() {
 
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const streamingTargetRef = useRef<{ sessionId: string; assistantMessageId: string } | null>(null)
+  const recentSessionsRef = useRef<RecentSession[]>(recentSessions)
+  recentSessionsRef.current = recentSessions
 
   useEffect(() => {
     try {
@@ -250,6 +281,7 @@ export default function App() {
           if (session.id !== sessionId) return session
           return {
             ...session,
+            updatedAt: Date.now(),
             ...(sessionStatusPatch ?? {}),
             messages: session.messages.map((msg) => (msg.id === messageId ? updater(msg) : msg))
           }
@@ -419,6 +451,9 @@ export default function App() {
     if (section === 'home') {
       setActiveSessionId(null)
       setArtifactPanelOpen(false)
+      void window.astrolabe?.db.mode(mode).catch(() => {
+        // Keep UI responsive even if IPC call fails.
+      })
     } else {
       void loadWorkspaceData().catch(() => {
         // Keep current workspace state if IPC reload fails.
@@ -440,6 +475,7 @@ export default function App() {
         artifactType: approval.actionType,
         title: approval.title,
         timestampLabel: 'Baru saja',
+        updatedAt: Date.now(),
         mode,
         model,
         status: approval.status === 'pending_approval' ? 'pending_approval' : approval.status,
@@ -527,6 +563,7 @@ export default function App() {
       id: newSessionId,
       title,
       timestampLabel: 'Baru saja',
+      updatedAt: Date.now(),
       mode,
       model,
       status: 'streaming',
@@ -575,6 +612,11 @@ export default function App() {
     const session = recentSessions.find((item) => item.id === sessionId)
     setActiveSection('home')
     setActiveSessionId(sessionId)
+    if (session) {
+      void window.astrolabe?.db.mode(session.mode).catch(() => {
+        // Keep UI responsive even if IPC call fails.
+      })
+    }
 
     const matchedApproval = approvals.find(
       (item) => item.taskId === sessionId || (session?.approvalId && item.id === session.approvalId)
@@ -597,10 +639,30 @@ export default function App() {
   }
 
   const handleChangeMode = (nextMode: HitlMode) => {
-    setMode(nextMode)
+    if (activeSessionId) {
+      setRecentSessions((prev) =>
+        prev.map((session) =>
+          session.id === activeSessionId ? { ...session, mode: nextMode } : session
+        )
+      )
+    } else {
+      setMode(nextMode)
+    }
     void window.astrolabe?.db.mode(nextMode).catch(() => {
       // Keep UI responsive even if IPC call fails.
     })
+  }
+
+  const handleChangeModel = (nextModel: AstrolabeModelId) => {
+    if (activeSessionId) {
+      setRecentSessions((prev) =>
+        prev.map((session) =>
+          session.id === activeSessionId ? { ...session, model: nextModel } : session
+        )
+      )
+    } else {
+      setModel(nextModel)
+    }
   }
 
   const handleAddFiles = async (files: FileList) => {
@@ -661,6 +723,7 @@ export default function App() {
                 status: 'streaming',
                 statusLabel: 'Memproses...',
                 timestampLabel: 'Baru saja',
+                updatedAt: now,
                 messages: [...session.messages, userMessage, assistantPlaceholder]
               }
             : session
@@ -688,9 +751,56 @@ export default function App() {
         return
       }
 
+      const priorMessages =
+        recentSessionsRef.current.find((session) => session.id === targetSessionId)?.messages ?? []
+      const history: AgentHistoryMessage[] = priorMessages
+        .slice(-12)
+        .map((msg): AgentHistoryMessage | null => {
+          if (msg.role === 'user') {
+            const text = buildAgentPrompt(msg.content, msg.attachments ?? [])
+            return text.trim() ? { role: 'user', content: text } : null
+          }
+          const toolSummary = (msg.toolCalls ?? [])
+            .map((step) => `${step.title}: ${step.summary ?? step.status}`)
+            .join('; ')
+          const combined = [toolSummary ? `[Hasil alat: ${toolSummary}]` : '', msg.content]
+            .filter(Boolean)
+            .join('\n')
+            .trim()
+          return combined ? { role: 'assistant', content: combined } : null
+        })
+        .filter((item): item is AgentHistoryMessage => item !== null)
+
+      const isFirstTurn = priorMessages.length === 0
       try {
         const fullPrompt = buildAgentPrompt(userText, attachedFiles)
-        await agentApi.prompt({ model: selectedModel, prompt: fullPrompt })
+        await agentApi.prompt({ model: selectedModel, prompt: fullPrompt, history })
+
+        if (isFirstTurn) {
+          const replyText =
+            recentSessionsRef.current
+              .find((session) => session.id === targetSessionId)
+              ?.messages.find((msg) => msg.id === assistantMessageId)?.content ?? ''
+          const promptForTitle =
+            userText || attachedFiles.map((file) => file.name).join(', ') || 'Lampiran CSV'
+          void agentApi
+            .generateTitle({
+              model: selectedModel,
+              prompt: promptForTitle,
+              assistantReply: replyText
+            })
+            .then((generatedTitle) => {
+              if (!generatedTitle) return
+              setRecentSessions((prev) =>
+                prev.map((session) =>
+                  session.id === targetSessionId ? { ...session, title: generatedTitle } : session
+                )
+              )
+            })
+            .catch(() => {
+              // Keep fallback title when title generation fails.
+            })
+        }
       } catch (err) {
         updateAssistantMessage(
           targetSessionId,
@@ -740,22 +850,17 @@ export default function App() {
     setAttachments([])
 
     if (activeSessionId) {
-      void dispatchAgentTurn(activeSessionId, trimmed, currentAttachments, model)
+      const targetModel = activeSession?.model ?? model
+      void dispatchAgentTurn(activeSessionId, trimmed, currentAttachments, targetModel)
       return
     }
-
-    const title =
-      trimmed.length > 0
-        ? trimmed.length > 42
-          ? `${trimmed.slice(0, 42)}...`
-          : trimmed
-        : `Lampiran ${currentAttachments[0]?.name ?? 'CSV'}`
 
     const newSessionId = `task-${Date.now()}`
     const newSession: RecentSession = {
       id: newSessionId,
-      title,
+      title: 'Sesi baru',
       timestampLabel: 'Baru saja',
+      updatedAt: Date.now(),
       mode,
       model,
       status: 'streaming',
@@ -833,8 +938,19 @@ export default function App() {
         activeSessionId &&
         window.astrolabe?.agent
       ) {
-        const revisePrompt = `Revisi draf ${targetApproval.title} sesuai catatan pemilik: ${revisionNote}\nData draf: ${JSON.stringify(targetApproval.payload).slice(0, 13000)}`
-        void dispatchAgentTurn(activeSessionId, revisePrompt, [], model)
+        const orderSummary = Array.isArray(targetApproval.payload.orders)
+          ? (
+              targetApproval.payload.orders as Array<{
+                items: Array<{ skuId: string; name: string; qty: number; unit: string }>
+              }>
+            )
+              .flatMap((o) =>
+                o.items.map((item) => `${item.skuId} (${item.name}: ${item.qty} ${item.unit})`)
+              )
+              .join(', ')
+          : targetApproval.summary
+        const revisePrompt = `Revisi draf ${targetApproval.title} sesuai catatan pemilik: ${revisionNote}\nItem saat ini: ${orderSummary}`
+        void dispatchAgentTurn(activeSessionId, revisePrompt, [], activeSession?.model ?? model)
       }
     } finally {
       setResolvingApproval(false)
@@ -911,6 +1027,20 @@ export default function App() {
 
   const workspaceName = businessProfile?.businessName || 'Workspace Lokal'
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const displaySessions = useMemo(
+    () =>
+      recentSessions.map((session) => ({
+        ...session,
+        timestampLabel: formatRelativeTime(session.updatedAt, nowTick, session.timestampLabel)
+      })),
+    [recentSessions, nowTick]
+  )
+
   if (!profileLoaded) {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-canvas text-ink-primary">
@@ -933,7 +1063,7 @@ export default function App() {
       {businessProfile && (
         <div
           className={`relative z-10 flex flex-1 min-w-0 h-full ${
-            enteredFromOnboarding ? 'animate-workspace-enter-delayed' : 'animate-workspace-enter'
+            enteredFromOnboarding ? 'animate-workspace-enter-delayed' : ''
           }`}
         >
           <FloatingSidebar
@@ -944,7 +1074,7 @@ export default function App() {
             activeSection={activeSection}
             onSelectSection={handleSelectSection}
             pendingApprovalsCount={pendingApprovalsCount}
-            recentSessions={recentSessions}
+            recentSessions={displaySessions}
             activeSessionId={activeSessionId}
             onSelectSession={handleSelectSession}
             workspaceName={workspaceName}
@@ -957,6 +1087,7 @@ export default function App() {
         ) : activeSession ? (
           <div className="flex-1 flex flex-col justify-between min-h-0 px-6 py-5 max-w-[760px] w-full mx-auto">
             <TaskThreadView
+              key={activeSession.id}
               session={activeSession}
               models={availableModels}
               hasArtifact={Boolean(activeApproval)}
@@ -973,11 +1104,11 @@ export default function App() {
                 attachments={attachments}
                 onAddFiles={handleAddFiles}
                 onRemoveAttachment={handleRemoveAttachment}
-                mode={mode}
+                mode={activeSession.mode}
                 onChangeMode={handleChangeMode}
                 models={availableModels}
-                model={model}
-                onChangeModel={setModel}
+                model={activeSession.model}
+                onChangeModel={handleChangeModel}
                 onSubmit={handleSubmitPrompt}
                 busy={agentBusy}
                 workspaceName={workspaceName}
@@ -998,7 +1129,7 @@ export default function App() {
               onChangeMode={handleChangeMode}
               models={availableModels}
               model={model}
-              onChangeModel={setModel}
+              onChangeModel={handleChangeModel}
               onSubmit={handleSubmitPrompt}
               busy={agentBusy}
               workspaceName={workspaceName}
@@ -1028,7 +1159,7 @@ export default function App() {
 
       <ChatSearchModal
         open={chatSearchOpen}
-        sessions={recentSessions}
+        sessions={displaySessions}
         onClose={() => setChatSearchOpen(false)}
         onSelectSession={handleSelectSession}
       />
