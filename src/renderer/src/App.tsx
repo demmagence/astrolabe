@@ -22,6 +22,7 @@ import {
 } from '@shared/ipc'
 import { ApprovalsPage } from './components/ApprovalsPage'
 import { BookkeepingPage } from './components/BookkeepingPage'
+import { BusinessProfilePage } from './components/BusinessProfilePage'
 import { ChatSearchModal } from './components/ChatSearchModal'
 import { DocumentsPage } from './components/DocumentsPage'
 import { FloatingArtifactPanel } from './components/FloatingArtifactPanel'
@@ -971,8 +972,31 @@ export default function App() {
     }
   }
 
+  const handleUpdateBusinessProfile = async (input: SaveBusinessProfileInput) => {
+    if (window.astrolabe?.db) {
+      const saved = await window.astrolabe.db.saveBusinessProfile(input)
+      setBusinessProfile(saved)
+    } else {
+      setBusinessProfile((prev) => ({
+        ...input,
+        createdAt: prev?.createdAt ?? new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      }))
+    }
+  }
+
   const renderSectionOverview = () => {
     if (activeSection === 'home') return null
+
+    if (activeSection === 'profile' && businessProfile) {
+      return (
+        <BusinessProfilePage
+          profile={businessProfile}
+          dbSummary={dbSummary}
+          onSave={handleUpdateBusinessProfile}
+        />
+      )
+    }
 
     if (activeSection === 'approvals') {
       return (
@@ -1078,6 +1102,7 @@ export default function App() {
             activeSessionId={activeSessionId}
             onSelectSession={handleSelectSession}
             workspaceName={workspaceName}
+            workspaceAvatar={businessProfile.avatarDataUrl ?? null}
             enteredFromOnboarding={enteredFromOnboarding}
           />
 

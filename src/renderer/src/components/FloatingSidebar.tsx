@@ -24,6 +24,7 @@ interface FloatingSidebarProps {
   activeSessionId: string | null
   onSelectSession: (sessionId: string) => void
   workspaceName?: string
+  workspaceAvatar?: string | null
   enteredFromOnboarding?: boolean
 }
 
@@ -51,6 +52,7 @@ export function FloatingSidebar({
   activeSessionId,
   onSelectSession,
   workspaceName = 'Workspace Lokal',
+  workspaceAvatar = null,
   enteredFromOnboarding = false
 }: FloatingSidebarProps) {
   const [entered, setEntered] = useState(false)
@@ -223,13 +225,31 @@ export function FloatingSidebar({
         </div>
       </div>
 
-      <div className="px-3 py-2.5 flex items-center gap-2.5 min-w-0">
-        <div className="w-7 h-7 rounded-full bg-brass/15 border border-brass/30 text-brass text-[12px] font-semibold flex items-center justify-center shrink-0">
-          {workspaceName.trim().charAt(0).toUpperCase() || 'A'}
-        </div>
-        <div className="text-[12.5px] font-medium text-ink-primary truncate">
-          {workspaceName}
-        </div>
+      <div className="px-2.5 pb-2.5 pt-1">
+        <button
+          type="button"
+          onClick={() => onSelectSection('profile')}
+          className={`w-full px-2.5 py-2 rounded-[10px] transition-colors flex items-center gap-2.5 min-w-0 text-left ${
+            activeSection === 'profile'
+              ? 'bg-active text-ink-primary'
+              : 'text-ink-secondary hover:text-ink-primary hover:bg-white/[0.045]'
+          }`}
+        >
+          {workspaceAvatar ? (
+            <img
+              src={workspaceAvatar}
+              alt={workspaceName}
+              className="w-7 h-7 rounded-full object-cover border border-brass/30 shrink-0"
+            />
+          ) : (
+            <div className="w-7 h-7 rounded-full bg-brass/15 border border-brass/30 text-brass text-[12px] font-semibold flex items-center justify-center shrink-0">
+              {workspaceName.trim().charAt(0).toUpperCase() || 'A'}
+            </div>
+          )}
+          <div className="text-[12.5px] font-medium text-ink-primary truncate">
+            {workspaceName}
+          </div>
+        </button>
       </div>
         </aside>
       </div>
