@@ -1,19 +1,17 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
   FileSpreadsheet,
   Loader2,
-  PanelRightClose,
   PanelRightOpen,
   ShieldAlert,
   Wrench
 } from 'lucide-react'
-import { DEFAULT_MODELS, type AgentModel } from '@shared/ipc'
+import type { AgentModel } from '@shared/ipc'
 import astrolabeLogo from '../assets/astrolabe-logo.png'
-import type { RecentSession, SessionStatus, ToolCallStep } from '../types/shell'
+import type { RecentSession, ToolCallStep } from '../types/shell'
 import { MarkdownMessage } from './MarkdownMessage'
-import { ModelBrandLogo } from './ModelBrandLogo'
 
 interface TaskThreadViewProps {
   session: RecentSession
@@ -22,49 +20,6 @@ interface TaskThreadViewProps {
   artifactPanelOpen: boolean
   onToggleArtifactPanel: () => void
   onOpenArtifact: (approvalId?: string) => void
-}
-
-function getSessionBadge(status: SessionStatus, fallbackLabel?: string): {
-  label: string
-  className: string
-} {
-  switch (status) {
-    case 'streaming':
-      return {
-        label: 'Memproses...',
-        className: 'bg-brass/15 text-brass border border-brass/30'
-      }
-    case 'pending_approval':
-      return {
-        label: 'Menunggu persetujuan',
-        className: 'bg-brass/15 text-brass border border-brass/30'
-      }
-    case 'approved':
-      return {
-        label: 'Disetujui',
-        className: 'bg-teal-slate/40 text-teal-light border border-teal-light/30'
-      }
-    case 'revision_requested':
-      return {
-        label: 'Revisi diminta',
-        className: 'bg-brass/15 text-brass border border-brass/30'
-      }
-    case 'rejected':
-      return {
-        label: 'Ditolak',
-        className: 'bg-danger/15 text-danger border border-danger/30'
-      }
-    case 'completed':
-      return {
-        label: fallbackLabel ?? 'Selesai',
-        className: 'bg-composer-inner text-ink-secondary border border-composer-border'
-      }
-    default:
-      return {
-        label: fallbackLabel ?? 'Aktif',
-        className: 'bg-composer-inner text-ink-secondary border border-composer-border'
-      }
-  }
 }
 
 function ToolCallCard({
@@ -108,18 +63,14 @@ function ToolCallCard({
 
         <div className="flex items-center gap-2 shrink-0">
           {isWaitingHitl && (
-            <>
-              <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-brass/15 text-brass border border-brass/30">
-                Menunggu HITL
-              </span>
-              <button
-                type="button"
-                onClick={() => onOpenArtifact(step.approvalId)}
-                className="text-[11px] font-medium text-brass hover:text-brass-hover underline underline-offset-2 transition-colors"
-              >
-                Tinjau
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => onOpenArtifact(step.approvalId)}
+              title="Buka panel tinjauan"
+              className="text-[10.5px] font-medium px-2.5 py-0.5 rounded-full bg-brass/15 hover:bg-brass/25 text-brass border border-brass/30 hover:border-brass/50 transition-colors cursor-pointer"
+            >
+              Menunggu HITL
+            </button>
           )}
 
           {!isWaitingHitl && step.ms !== undefined && (
@@ -141,73 +92,69 @@ function ToolCallCard({
 
 export function TaskThreadView({
   session,
-  models = DEFAULT_MODELS,
   hasArtifact,
   artifactPanelOpen,
   onToggleArtifactPanel,
   onOpenArtifact
 }: TaskThreadViewProps) {
-  const bottomRef = useRef<HTMLDivElement>(null)
-  const badge = getSessionBadge(session.status, session.statusLabel)
-  const resolvedModel = models.find(
-    (item) => item.id === session.model || item.label === session.model
-  )
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const liveMessageIdsRef = useRef<Set<string>>(new Set())
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollContainerRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    requestAnimationFrame(() => {
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight
+      }
+    })
+  }, [])
+
+  for (const msg of session.messages) {
+    if (msg.role === 'assistant' && msg.streaming) {
+      liveMessageIdsRef.current.add(msg.id)
+    }
+  }
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [session.id, session.messages])
+    scrollToBottom()
+  }, [session.id, session.messages, scrollToBottom])
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       {/* Compact Task Header */}
       <header className="flex items-center justify-between gap-3 pb-3 border-b border-hairline/70 shrink-0">
-        <div className="min-w-0 flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex items-center gap-2">
           <h2 className="font-display text-[20px] leading-snug font-normal text-ink-primary truncate">
             {session.title}
           </h2>
-
-          <span
-            className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full inline-flex items-center gap-1.5 ${badge.className}`}
-          >
-            {session.status === 'streaming' && (
-              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-            )}
-            <span>{badge.label}</span>
-          </span>
-
-          <span className="text-[11.5px] text-ink-muted inline-flex items-center gap-1.5">
-            <span>{session.mode === 'ask' ? 'Tanya dulu' : 'Mode baca saja'} ·</span>
-            <ModelBrandLogo
-              brand={resolvedModel?.brand ?? 'astrolabe'}
-              className="w-3.5 h-3.5 shrink-0"
-            />
-            <span>{resolvedModel?.label ?? session.model}</span>
-          </span>
         </div>
-
-        {hasArtifact && (
-          <button
-            type="button"
-            onClick={onToggleArtifactPanel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-floating border border-hairline hover:bg-active text-[12px] text-ink-secondary hover:text-ink-primary transition-colors shrink-0"
-          >
-            {artifactPanelOpen ? (
-              <>
-                <PanelRightClose className="w-3.5 h-3.5 text-brass" />
-                <span>Tutup panel</span>
-              </>
-            ) : (
-              <>
-                <PanelRightOpen className="w-3.5 h-3.5 text-brass" />
-                <span>Buka panel</span>
-              </>
-            )}
-          </button>
-        )}
       </header>
 
+      {hasArtifact && (
+        <button
+          type="button"
+          onClick={onToggleArtifactPanel}
+          title="Buka panel"
+          aria-label="Buka panel"
+          aria-hidden={artifactPanelOpen}
+          tabIndex={artifactPanelOpen ? -1 : 0}
+          className={`fixed top-[27px] right-[27px] z-30 w-7 h-7 inline-flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-primary hover:bg-white/5 transition-all duration-300 ${
+            artifactPanelOpen
+              ? 'opacity-0 scale-90 pointer-events-none'
+              : 'opacity-100 scale-100 pointer-events-auto'
+          }`}
+        >
+          <PanelRightOpen className="w-4 h-4" />
+        </button>
+      )}
+
       {/* Scrollable Thread Messages */}
-      <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1 flex flex-col gap-5">
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto no-scrollbar py-4 flex flex-col gap-5"
+      >
         {session.messages.map((message) => {
           if (message.role === 'user') {
             return (
@@ -240,13 +187,11 @@ export function TaskThreadView({
 
           return (
             <div key={message.id} className="flex items-start gap-3">
-              <div className="w-7 h-7 rounded-lg bg-floating border border-hairline flex items-center justify-center shrink-0 mt-0.5">
-                <img
-                  src={astrolabeLogo}
-                  alt="Astrolabe"
-                  className="w-4 h-4 object-contain"
-                />
-              </div>
+              <img
+                src={astrolabeLogo}
+                alt="Astrolabe"
+                className="w-6 h-6 object-contain shrink-0 mt-0.5"
+              />
 
               <div className="flex-1 min-w-0 flex flex-col gap-2.5">
                 {message.toolCalls && message.toolCalls.length > 0 && (
@@ -262,7 +207,12 @@ export function TaskThreadView({
                 )}
 
                 {message.content && (
-                  <MarkdownMessage content={message.content} streaming={message.streaming} />
+                  <MarkdownMessage
+                    content={message.content}
+                    streaming={message.streaming}
+                    animateTyping={liveMessageIdsRef.current.has(message.id)}
+                    onTypingProgress={scrollToBottom}
+                  />
                 )}
 
                 {!message.content && message.streaming && (
@@ -281,7 +231,6 @@ export function TaskThreadView({
             </div>
           )
         })}
-        <div ref={bottomRef} />
       </div>
     </div>
   )

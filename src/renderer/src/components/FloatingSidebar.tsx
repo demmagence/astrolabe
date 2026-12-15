@@ -90,7 +90,7 @@ export function FloatingSidebar({
         aria-label="Buka sidebar"
         aria-hidden={!(collapsed && entered)}
         tabIndex={collapsed && entered ? 0 : -1}
-        className={`fixed top-[25px] left-[25px] z-30 w-7 h-7 inline-flex items-center justify-center rounded-lg bg-floating border border-hairline text-ink-secondary hover:text-ink-primary hover:bg-active shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-all duration-300 ${
+        className={`fixed top-[25px] left-[25px] z-30 w-7 h-7 inline-flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-primary hover:bg-white/5 transition-all duration-300 ${
           collapsed && entered
             ? 'opacity-100 scale-100 pointer-events-auto'
             : 'opacity-0 scale-90 pointer-events-none'
@@ -101,7 +101,7 @@ export function FloatingSidebar({
 
       <div
         className={`shrink-0 h-full overflow-hidden transition-[width] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isHidden ? 'w-0' : 'w-[264px]'
+          collapsed ? 'w-0' : 'w-[264px]'
         }`}
       >
         <aside
@@ -192,7 +192,7 @@ export function FloatingSidebar({
           Terbaru
         </div>
 
-        <div className="flex-1 overflow-y-auto px-2.5 pb-2 flex flex-col gap-0.5">
+        <div className="flex-1 overflow-y-auto no-scrollbar px-2.5 pb-2 flex flex-col gap-0.5">
           {recentSessions.length === 0 ? (
             <p className="px-2.5 py-2 text-[12px] text-ink-muted">
               Belum ada sesi tugas terbaru.
