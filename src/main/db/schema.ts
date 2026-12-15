@@ -13,6 +13,7 @@ export function runMigrations(db: Database.Database): void {
       business_type TEXT NOT NULL,
       payment_methods_json TEXT NOT NULL DEFAULT '[]',
       inventory_notes TEXT NOT NULL DEFAULT '',
+      avatar_data_url TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -107,4 +108,11 @@ export function runMigrations(db: Database.Database): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `)
+
+  const profileColumns = db
+    .prepare('PRAGMA table_info(business_profile)')
+    .all() as Array<{ name: string }>
+  if (!profileColumns.some((col) => col.name === 'avatar_data_url')) {
+    db.exec('ALTER TABLE business_profile ADD COLUMN avatar_data_url TEXT;')
+  }
 }

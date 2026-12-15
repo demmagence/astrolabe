@@ -154,6 +154,7 @@ export interface BusinessProfileRecord {
   businessType: string
   paymentMethods: string[]
   inventoryNotes: string
+  avatarDataUrl?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -163,4 +164,5 @@ export interface SaveBusinessProfileInput {
   businessType: string
   paymentMethods: string[]
   inventoryNotes: string
+  avatarDataUrl?: string | null
 }

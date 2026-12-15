@@ -548,6 +548,7 @@ interface RawBusinessProfileRow {
   business_type: string
   payment_methods_json: string
   inventory_notes: string
+  avatar_data_url: string | null
   created_at: string
   updated_at: string
 }
@@ -572,6 +573,7 @@ export function getBusinessProfile(): BusinessProfileRecord | null {
     businessType: row.business_type,
     paymentMethods,
     inventoryNotes: row.inventory_notes,
+    avatarDataUrl: row.avatar_data_url ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -585,18 +587,34 @@ export function saveBusinessProfile(input: SaveBusinessProfileInput): BusinessPr
     ? input.paymentMethods.map((v) => v.trim()).filter(Boolean)
     : []
   const inventoryNotes = (input.inventoryNotes ?? '').trim()
+  const hasAvatarField = Object.prototype.hasOwnProperty.call(input, 'avatarDataUrl')
+  const nextAvatar =
+    typeof input.avatarDataUrl === 'string' && input.avatarDataUrl.startsWith('data:image/')
+      ? input.avatarDataUrl
+      : null
 
   db.prepare(`
     INSERT INTO business_profile (
-      id, business_name, business_type, payment_methods_json, inventory_notes
-    ) VALUES (1, ?, ?, ?, ?)
+      id, business_name, business_type, payment_methods_json, inventory_notes, avatar_data_url
+    ) VALUES (1, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       business_name = excluded.business_name,
       business_type = excluded.business_type,
       payment_methods_json = excluded.payment_methods_json,
       inventory_notes = excluded.inventory_notes,
+      avatar_data_url = CASE
+        WHEN ? = 1 THEN excluded.avatar_data_url
+        ELSE business_profile.avatar_data_url
+      END,
       updated_at = datetime('now')
-  `).run(businessName, businessType, JSON.stringify(paymentMethods), inventoryNotes)
+  `).run(
+    businessName,
+    businessType,
+    JSON.stringify(paymentMethods),
+    inventoryNotes,
+    nextAvatar,
+    hasAvatarField ? 1 : 0
+  )
 
   return getBusinessProfile()!
 }
