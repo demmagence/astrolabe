@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
@@ -6,7 +6,9 @@ import {
   Loader2,
   PanelRightOpen,
   ShieldAlert,
-  Wrench
+  Trash2,
+  Wrench,
+  X
 } from 'lucide-react'
 import type { AgentModel } from '@shared/ipc'
 import astrolabeLogo from '../assets/astrolabe-logo.png'
@@ -20,6 +22,7 @@ interface TaskThreadViewProps {
   artifactPanelOpen: boolean
   onToggleArtifactPanel: () => void
   onOpenArtifact: (approvalId?: string) => void
+  onDeleteSession?: (sessionId: string) => void
 }
 
 function ToolCallCard({
@@ -95,10 +98,31 @@ export function TaskThreadView({
   hasArtifact,
   artifactPanelOpen,
   onToggleArtifactPanel,
-  onOpenArtifact
+  onOpenArtifact,
+  onDeleteSession
 }: TaskThreadViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const liveMessageIdsRef = useRef<Set<string>>(new Set())
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [confirmDialogVisible, setConfirmDialogVisible] = useState(false)
+
+  useEffect(() => {
+    if (!confirmDeleteOpen) {
+      setConfirmDialogVisible(false)
+      return
+    }
+    const raf = requestAnimationFrame(() => setConfirmDialogVisible(true))
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setConfirmDeleteOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [confirmDeleteOpen])
 
   const scrollToBottom = useCallback(() => {
     const el = scrollContainerRef.current
@@ -130,6 +154,19 @@ export function TaskThreadView({
             {session.title}
           </h2>
         </div>
+
+        {onDeleteSession && (
+          <button
+            type="button"
+            disabled={session.status === 'streaming'}
+            onClick={() => setConfirmDeleteOpen(true)}
+            title="Hapus ruang chat"
+            aria-label="Hapus ruang chat"
+            className="w-7 h-7 rounded-lg shrink-0 inline-flex items-center justify-center text-ink-muted hover:text-red-400 hover:bg-white/[0.05] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
       </header>
 
       {hasArtifact && (
@@ -232,6 +269,67 @@ export function TaskThreadView({
           )
         })}
       </div>
+
+      {confirmDeleteOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi hapus ruang chat"
+          className={`fixed inset-0 z-50 flex items-center justify-center px-4 transition-opacity duration-200 ${
+            confirmDialogVisible ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <div
+            onClick={() => setConfirmDeleteOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
+
+          <div
+            className={`relative z-10 w-full max-w-[380px] rounded-2xl bg-floating border border-hairline p-5 shadow-[0_24px_64px_rgba(0,0,0,0.65)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              confirmDialogVisible ? 'scale-100 translate-y-0' : 'scale-95 translate-y-2'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[15px] font-medium text-ink-primary">Hapus ruang chat ini?</h3>
+                <p className="text-[12.5px] leading-relaxed text-ink-secondary mt-1.5">
+                  Percakapan <span className="text-ink-primary font-medium">{session.title}</span>{' '}
+                  akan dihapus dari riwayat chat. Data pembukuan, stok, dan dokumen tetap aman.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(false)}
+                aria-label="Tutup dialog konfirmasi"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-white/[0.06] transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="px-3.5 py-2 rounded-xl text-[12.5px] text-ink-secondary hover:text-ink-primary hover:bg-white/[0.05] transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteOpen(false)
+                  onDeleteSession?.(session.id)
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-500/15 border border-red-500/35 text-[12.5px] font-medium text-red-400 hover:bg-red-500/25 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
