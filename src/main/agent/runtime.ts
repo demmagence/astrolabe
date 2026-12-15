@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain } from 'electron'
 import {
+  ASTROLABE_AUTO_MODEL_ID,
   DEFAULT_MODELS,
   IPC_CHANNELS,
   type AgentEvent,
   type AgentModel,
-  type AgentRequest
+  type AgentRequest,
+  type AgentTitleRequest
 } from '@shared/ipc'
 import { approvalMode } from '../db/approval'
 import { getBusinessProfile, listLowStock } from '../db/repository'
@@ -14,6 +16,12 @@ import { executeLocalTool, LOCAL_TOOL_SCHEMAS, LOCAL_TOOL_TITLES } from './tools
 const PROXY_URL = (
   process.env.ASTROLABE_PROXY_URL || 'https://api-astrolabe.demmagence.biz.id'
 ).replace(/\/+$/, '')
+
+const AUTO_FALLBACK_CHAIN = [
+  'gemini-3.5-flash-lite',
+  'openai/gpt-oss-120b',
+  'qwen/qwen3.8-27b'
+] as const
 
 const MODEL_CACHE_TTL_MS = 5 * 60 * 1000
 let cachedModels: AgentModel[] | null = null
@@ -67,9 +75,13 @@ async function getAvailableModels(): Promise<AgentModel[]> {
     if (res.ok) {
       const data = (await res.json()) as { models?: AgentModel[] }
       if (Array.isArray(data.models) && data.models.length > 0) {
-        cachedModels = data.models
+        const autoEntry = DEFAULT_MODELS[0]
+        const merged = data.models.some((m) => m.id === autoEntry.id)
+          ? data.models
+          : [autoEntry, ...data.models]
+        cachedModels = merged
         cacheExpiresAt = Date.now() + MODEL_CACHE_TTL_MS
-        return data.models
+        return merged
       }
     }
   } catch {
@@ -99,15 +111,16 @@ function buildSystemPrompt(mode: 'ask' | 'read_only'): string {
 
   const modeRule =
     mode === 'read_only'
-      ? 'Mode saat ini adalah MODE BACA SAJA: kamu hanya boleh membaca dan menganalisis data lokal (get_sales_summary, check_low_stock, atau reconcile_qris_csv tanpa proposeAdjustment). Jangan mengajukan penulisan data.'
-      : 'Mode saat ini adalah TANYA DULU (Human-in-the-Loop): kamu bebas membaca data lokal, dan untuk aksi tulis (reconcile_qris_csv dengan proposeAdjustment=true, draft_purchase_order, export_document_pdf) kamu harus memanggil tool terkait agar masuk ke antrean Persetujuan pemilik.'
+      ? 'Mode saat ini adalah MODE BACA SAJA: kamu hanya boleh membaca dan menganalisis data lokal (get_sales_summary, check_low_stock, import_stock_csv untuk analisis, atau reconcile_qris_csv tanpa proposeAdjustment). Jangan mengajukan penulisan data.'
+      : 'Mode saat ini adalah TANYA DULU (Human-in-the-Loop): kamu bebas membaca data lokal, dan untuk aksi tulis (import_stock_csv, record_transactions, reconcile_qris_csv dengan proposeAdjustment=true, draft_purchase_order, export_document_pdf) kamu harus memanggil tool terkait.'
 
   return [
     'Kamu adalah Astrolabe, asisten operasional dan keuangan lokal untuk UMKM Indonesia.',
     ...profileLines,
     'Jawab dengan bahasa Indonesia yang ringkas, jelas, akurat, dan profesional.',
     'Gunakan format Rupiah Indonesia (contoh: Rp18.450.000) saat menyebut nominal.',
-    'Jika pengguna menanyakan pembukuan, penjualan, laba rugi, stok bahan baku, rekonsiliasi QRIS/CSV, Purchase Order, atau ekspor PDF, gunakan tool lokal yang tersedia—jangan mengarang angka.',
+    'Jika pengguna menanyakan pembukuan, penjualan, laba rugi, stok bahan baku, rekonsiliasi QRIS/CSV, Purchase Order, atau ekspor PDF, gunakan tool lokal yang tersedia, jangan mengarang angka.',
+    'Jangan pernah menggunakan tanda baca em dash (—) dalam jawaban.',
     modeRule
   ].join('\n')
 }
@@ -120,49 +133,125 @@ async function callChatProxy(
     temperature: number
     max_tokens: number
   },
-  signal: AbortSignal
+  signal: AbortSignal,
+  maxAttempts = 2
 ): Promise<ChatCompletionResponse> {
-  const res = await fetch(`${PROXY_URL}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal
-  })
-  const text = await res.text()
-  let parsed: ChatCompletionResponse = {}
-  try {
-    parsed = JSON.parse(text) as ChatCompletionResponse
-  } catch {
-    // Ignore non-JSON body on error.
-  }
-  if (!res.ok) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const res = await fetch(`${PROXY_URL}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal
+    })
+    const text = await res.text()
+    let parsed: ChatCompletionResponse = {}
+    try {
+      parsed = JSON.parse(text) as ChatCompletionResponse
+    } catch {
+      // Ignore non-JSON body on error.
+    }
+    if (res.ok) {
+      return parsed
+    }
+    const retryable = res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504
+    if (retryable && attempt + 1 < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      signal.throwIfAborted()
+      continue
+    }
     throw new ProxyHttpError(res.status, parsed.error || `HTTP ${res.status}`)
   }
-  return parsed
+  throw new Error('Respons model kosong.')
+}
+
+async function callChatProxyWithFallback(
+  body: {
+    model: string
+    messages: ChatMessage[]
+    tools?: typeof LOCAL_TOOL_SCHEMAS
+    temperature: number
+    max_tokens: number
+  },
+  signal: AbortSignal
+): Promise<ChatCompletionResponse> {
+  if (body.model !== ASTROLABE_AUTO_MODEL_ID) {
+    return callChatProxy(body, signal, 2)
+  }
+
+  let lastError: unknown = new Error('Semua model gagal merespons.')
+  for (const candidateModel of AUTO_FALLBACK_CHAIN) {
+    signal.throwIfAborted()
+    try {
+      const response = await callChatProxy({ ...body, model: candidateModel }, signal, 1)
+      if (!response.choices?.[0]?.message) {
+        throw new Error('Respons model kosong.')
+      }
+      return response
+    } catch (err) {
+      if (signal.aborted) throw err
+      lastError = err
+    }
+  }
+  throw lastError
 }
 
 async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal): Promise<void> {
   const mode = approvalMode()
   const readOnly = mode === 'read_only'
+  const historyMessages: ChatMessage[] = Array.isArray(request.history)
+    ? request.history
+        .filter(
+          (item): item is { role: 'user' | 'assistant'; content: string } =>
+            (item.role === 'user' || item.role === 'assistant') &&
+            typeof item.content === 'string' &&
+            item.content.trim().length > 0
+        )
+        .slice(-12)
+        .map((item) => ({ role: item.role, content: item.content }))
+    : []
+
   const messages: ChatMessage[] = [
     { role: 'system', content: buildSystemPrompt(mode) },
+    ...historyMessages,
     { role: 'user', content: request.prompt }
   ]
 
+  const completedTools: Array<{ title: string; summary: string; pendingApproval: boolean }> = []
   const maxIterations = 5
   for (let step = 0; step < maxIterations; step++) {
     signal.throwIfAborted()
 
-    const response = await callChatProxy(
-      {
-        model: request.model,
-        messages,
-        tools: LOCAL_TOOL_SCHEMAS,
-        temperature: 0.3,
-        max_tokens: 1500
-      },
-      signal
-    )
+    let response: ChatCompletionResponse
+    try {
+      response = await callChatProxyWithFallback(
+        {
+          model: request.model,
+          messages,
+          tools: LOCAL_TOOL_SCHEMAS,
+          temperature: 0.3,
+          max_tokens: 1500
+        },
+        signal
+      )
+    } catch (err) {
+      if (signal.aborted || completedTools.length === 0) {
+        throw err
+      }
+      const lines = completedTools.map(
+        (t) => `- **${t.title}**: ${t.summary}`
+      )
+      const hasApproval = completedTools.some((t) => t.pendingApproval)
+      const fallback = [
+        'Tindakan lokal telah selesai dijalankan:',
+        ...lines,
+        hasApproval ? 'Silakan tinjau hasilnya di panel kanan.' : ''
+      ]
+        .filter(Boolean)
+        .join('\n')
+      emit({ type: 'token', text: fallback })
+      emit({ type: 'done' })
+      return
+    }
 
     const message = response.choices?.[0]?.message
     if (!message) {
@@ -207,7 +296,10 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal):
 
         emit({ type: 'tool_call_result', id: callId, success: true, summary, ms })
 
-        if (result.structuredContent.status === 'pending_approval') {
+        const pendingApproval = result.structuredContent.status === 'pending_approval'
+        completedTools.push({ title, summary, pendingApproval })
+
+        if (pendingApproval) {
           const approvalId =
             typeof result.structuredContent.approvalId === 'string'
               ? result.structuredContent.approvalId
@@ -247,6 +339,56 @@ async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal):
 
 export function registerAgent() {
   ipcMain.handle(IPC_CHANNELS.AGENT_MODELS, async () => await getAvailableModels())
+  ipcMain.handle(
+    IPC_CHANNELS.AGENT_TITLE,
+    async (_event, request: AgentTitleRequest): Promise<string | null> => {
+      if (
+        typeof request?.model !== 'string' ||
+        !request.model.trim() ||
+        typeof request.prompt !== 'string' ||
+        !request.prompt.trim()
+      ) {
+        return null
+      }
+      try {
+        const userSnippet = request.prompt.trim().slice(0, 600)
+        const replySnippet =
+          typeof request.assistantReply === 'string' && request.assistantReply.trim()
+            ? `\nBalasan asisten: ${request.assistantReply.trim().slice(0, 600)}`
+            : ''
+        const res = await callChatProxyWithFallback(
+          {
+            model: request.model,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Buat judul singkat 3 sampai 6 kata dalam Bahasa Indonesia yang merangkum topik percakapan ini. Kembalikan hanya teks judulnya tanpa tanda kutip, tanpa markdown, tanpa titik di akhir, dan tanpa em dash.'
+              },
+              {
+                role: 'user',
+                content: `Pesan pengguna: ${userSnippet}${replySnippet}`
+              }
+            ],
+            tools: [],
+            temperature: 0.2,
+            max_tokens: 40
+          },
+          AbortSignal.timeout(10000)
+        )
+        const raw = stripThinkBlocks(res.choices?.[0]?.message?.content ?? '')
+        const cleaned = raw
+          .replace(/^["'`*#-]+|["'`*.]+$/g, '')
+          .replace(/\u2014/g, '-')
+          .replace(/\s+/g, ' ')
+          .trim()
+        if (!cleaned) return null
+        return cleaned.length > 56 ? `${cleaned.slice(0, 56).trim()}...` : cleaned
+      } catch {
+        return null
+      }
+    }
+  )
   let active: AbortController | undefined
   let quitting = false
 
@@ -293,7 +435,7 @@ export function registerAgent() {
             const rows = items.map(
               (item) =>
                 item.name +
-                ' — ' +
+                ' - ' +
                 item.stock +
                 ' ' +
                 item.unit +

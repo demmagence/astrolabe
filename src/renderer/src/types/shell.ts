@@ -45,6 +45,7 @@ export interface RecentSession {
   id: string
   title: string
   timestampLabel: string
+  updatedAt?: number
   mode: HitlMode
   model: AstrolabeModelId
   status: SessionStatus

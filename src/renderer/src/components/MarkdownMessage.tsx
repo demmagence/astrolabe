@@ -1,12 +1,48 @@
+import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 interface MarkdownMessageProps {
   content: string
   streaming?: boolean
+  animateTyping?: boolean
+  onTypingProgress?: () => void
 }
 
-export function MarkdownMessage({ content, streaming = false }: MarkdownMessageProps) {
+export function MarkdownMessage({
+  content,
+  animateTyping = false,
+  onTypingProgress
+}: MarkdownMessageProps) {
+  const [shownLength, setShownLength] = useState(() => (animateTyping ? 0 : content.length))
+
+  useEffect(() => {
+    if (!animateTyping) {
+      setShownLength(content.length)
+      return
+    }
+    if (shownLength >= content.length) return
+
+    const timer = setInterval(() => {
+      setShownLength((prev) => {
+        if (prev >= content.length) return prev
+        const remaining = content.length - prev
+        const step = remaining > 240 ? 6 : remaining > 90 ? 4 : 2
+        return Math.min(content.length, prev + step)
+      })
+    }, 16)
+
+    return () => clearInterval(timer)
+  }, [animateTyping, content.length, shownLength >= content.length])
+
+  useEffect(() => {
+    if (animateTyping && shownLength > 0) {
+      onTypingProgress?.()
+    }
+  }, [animateTyping, shownLength, onTypingProgress])
+
+  const visibleContent = animateTyping ? content.slice(0, shownLength) : content
+
   return (
     <div className="text-[13.5px] leading-relaxed text-ink-secondary break-words space-y-2.5">
       <ReactMarkdown
@@ -97,11 +133,8 @@ export function MarkdownMessage({ content, streaming = false }: MarkdownMessageP
           )
         }}
       >
-        {content}
+        {visibleContent}
       </ReactMarkdown>
-      {streaming && (
-        <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-brass/80 animate-pulse rounded-sm" />
-      )}
     </div>
   )
 }

@@ -6,6 +6,7 @@ const astrolabeApi: AstrolabeApi = {
   agent: {
     listModels: () => ipcRenderer.invoke(IPC_CHANNELS.AGENT_MODELS),
     prompt: (request) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_PROMPT, request),
+    generateTitle: (request) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_TITLE, request),
     subscribe: (callback) => {
       const listener = (_event: Electron.IpcRendererEvent, data: Parameters<typeof callback>[0]) =>
         callback(data)

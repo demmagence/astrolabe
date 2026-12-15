@@ -49,7 +49,7 @@ function getPoStatusBadge(status: PurchaseOrderStatus): { label: string; classNa
 }
 
 function formatDateLabel(raw: string): string {
-  if (!raw) return '—'
+  if (!raw) return '-'
   const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`
   const date = new Date(normalized)
   if (Number.isNaN(date.getTime())) return raw

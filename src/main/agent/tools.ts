@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto'
+import { parse } from 'csv-parse/sync'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import {
   enqueueApproval,
   listLowStock,
   listPurchaseOrders,
-  listTransactions
+  listTransactions,
+  upsertInventoryItem,
+  upsertSupplier,
+  upsertTransaction
 } from '../db/repository'
 import type { ApprovalActionType } from '@shared/db'
 import { reconcile, reconciliation } from './reconcile'
@@ -119,11 +123,151 @@ function runCheckLowStock() {
   return result(start, items.length + ' bahan baku menipis', { items })
 }
 
-function runDraftPurchaseOrder(args: { supplierId?: string }) {
+function pickCol(row: Record<string, string>, keys: string[]): string | undefined {
+  for (const [k, v] of Object.entries(row)) {
+    const normalized = k.trim().toLowerCase().replace(/\s+/g, '_')
+    if (keys.includes(normalized)) return v?.trim()
+  }
+  return undefined
+}
+
+function runImportStockCsv(args: { csv: string }, readOnly: boolean) {
+  const start = performance.now()
+  const parsed = parse(args.csv, {
+    columns: true,
+    skip_empty_lines: true,
+    trim: true
+  }) as Array<Record<string, string>>
+
+  if (parsed.length === 0) {
+    throw new Error('CSV stok tidak memiliki baris data.')
+  }
+
+  const syncedItems: Array<{
+    id: string
+    name: string
+    stock: number
+    minStock: number
+    unit: string
+    unitPrice: number
+    supplierName: string
+  }> = []
+
+  for (let i = 0; i < parsed.length; i++) {
+    const row = parsed[i]
+    const name = pickCol(row, ['nama_barang', 'nama', 'name', 'item', 'bahan'])
+    if (!name) continue
+
+    const id =
+      pickCol(row, ['kode_sku', 'sku', 'id', 'kode']) ||
+      `SKU-${String(i + 1).padStart(3, '0')}`
+    const category = pickCol(row, ['kategori', 'category']) || 'Bahan Baku'
+    const stockRaw = Number(pickCol(row, ['stok_saat_ini', 'stok', 'stock', 'qty']) ?? '0')
+    const minRaw = Number(pickCol(row, ['batas_minimum', 'min_stock', 'minimum', 'min']) ?? '0')
+    const unit = pickCol(row, ['satuan', 'unit']) || 'unit'
+    const priceRaw = Number(
+      (pickCol(row, ['harga_satuan', 'unit_price', 'harga', 'price']) ?? '0').replace(/[^\d.-]/g, '')
+    )
+    const supplierName = pickCol(row, ['pemasok', 'supplier', 'supplier_name']) || 'Pemasok Umum'
+    const defaultOrderRaw = Number(
+      pickCol(row, ['qty_pesan', 'default_order_qty', 'order_qty']) ?? '0'
+    )
+
+    const stockVal = Number.isFinite(stockRaw) ? stockRaw : 0
+    const minVal = Number.isFinite(minRaw) ? minRaw : 0
+    const priceVal = Number.isFinite(priceRaw) ? Math.max(0, Math.round(priceRaw)) : 0
+    const defaultOrderQty =
+      Number.isFinite(defaultOrderRaw) && defaultOrderRaw > 0
+        ? defaultOrderRaw
+        : Math.max(1, Math.ceil(minVal - stockVal))
+
+    if (!readOnly) {
+      const supplier = upsertSupplier({ name: supplierName, category })
+      const saved = upsertInventoryItem({
+        id,
+        name,
+        stock: stockVal,
+        minStock: minVal,
+        unit,
+        unitPrice: priceVal,
+        supplierId: supplier.id,
+        defaultOrderQty
+      })
+      syncedItems.push({
+        id: saved.id,
+        name: saved.name,
+        stock: saved.stock,
+        minStock: saved.minStock,
+        unit: saved.unit,
+        unitPrice: saved.unitPrice,
+        supplierName: saved.supplierName
+      })
+    } else {
+      syncedItems.push({
+        id,
+        name,
+        stock: stockVal,
+        minStock: minVal,
+        unit,
+        unitPrice: priceVal,
+        supplierName
+      })
+    }
+  }
+
+  const lowStockItems = syncedItems.filter((item) => item.stock < item.minStock)
+  const summary = readOnly
+    ? `${syncedItems.length} item CSV diperiksa (mode baca saja), ${lowStockItems.length} menipis`
+    : `${syncedItems.length} item disinkronkan, ${lowStockItems.length} bahan baku menipis`
+
+  return result(start, summary, {
+    syncedToLocalDb: !readOnly,
+    totalItems: syncedItems.length,
+    lowStockCount: lowStockItems.length,
+    lowStockItems
+  })
+}
+
+function runRecordTransactions(args: {
+  entries: Array<{
+    txDate?: string
+    description: string
+    source: string
+    amount: number
+    status?: 'matched' | 'discrepancy'
+    note?: string
+  }>
+}) {
+  const start = performance.now()
+  const today = new Date().toISOString().slice(0, 10)
+  const recorded = args.entries.map((entry) =>
+    upsertTransaction({
+      txDate: entry.txDate?.trim() || today,
+      description: entry.description,
+      source: entry.source,
+      amount: Math.round(entry.amount),
+      status: entry.status ?? 'matched',
+      note: entry.note ?? null
+    })
+  )
+  const report = salesSummary()
+  return result(start, `${recorded.length} transaksi dicatat ke buku kas lokal`, {
+    recordedCount: recorded.length,
+    entries: recorded,
+    report
+  })
+}
+
+function runDraftPurchaseOrder(args: {
+  supplierId?: string
+  quantities?: Record<string, number>
+}) {
   const start = performance.now()
   const groups = new Map<string, z.infer<typeof order>>()
+  const hasCustomQty = args.quantities && Object.keys(args.quantities).length > 0
   for (const sku of listLowStock()) {
     if (args.supplierId && sku.supplierId !== args.supplierId) continue
+    if (hasCustomQty && !Object.hasOwn(args.quantities!, sku.id)) continue
     const po = groups.get(sku.supplierId) ?? {
       supplierId: sku.supplierId,
       supplierName: sku.supplierName,
@@ -131,7 +275,11 @@ function runDraftPurchaseOrder(args: { supplierId?: string }) {
       items: [],
       totalAmount: 0
     }
-    const qty = sku.defaultOrderQty || Math.ceil(sku.minStock - sku.stock)
+    const overrideQty = args.quantities?.[sku.id]
+    const qty =
+      overrideQty !== undefined && overrideQty > 0
+        ? overrideQty
+        : sku.defaultOrderQty || Math.ceil(sku.minStock - sku.stock)
     po.items.push({
       skuId: sku.id,
       name: sku.name,
@@ -188,8 +336,10 @@ function runExportDocumentPdf(args: { type: 'profit_loss' | 'purchase_order'; po
 export const LOCAL_TOOL_TITLES: Record<string, string> = {
   get_sales_summary: 'Ringkasan Penjualan & Laba Rugi',
   reconcile_qris_csv: 'Rekonsiliasi Mutasi QRIS',
+  import_stock_csv: 'Impor & Cek Stok dari CSV',
   check_low_stock: 'Cek Stok Bahan Baku',
   draft_purchase_order: 'Susun Draf Purchase Order',
+  record_transactions: 'Catat Transaksi Kas & Penjualan',
   export_document_pdf: 'Siapkan Ekspor Dokumen PDF'
 }
 
@@ -230,6 +380,22 @@ export const LOCAL_TOOL_SCHEMAS = [
   {
     type: 'function',
     function: {
+      name: 'import_stock_csv',
+      description:
+        'Baca CSV stok bahan baku yang dilampirkan pengguna, sinkronkan ke database stok lokal (kecuali mode baca saja), lalu laporkan item yang stoknya di bawah batas minimum. Panggil tool ini terlebih dahulu sebelum draft_purchase_order jika pengguna melampirkan file CSV stok.',
+      parameters: {
+        type: 'object',
+        properties: {
+          csv: { type: 'string', description: 'Isi mentah file CSV stok bahan baku.' }
+        },
+        required: ['csv'],
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'check_low_stock',
       description:
         'Periksa daftar bahan baku yang stoknya di bawah batas minimum beserta nama pemasok dan harga beli terakhir.',
@@ -252,8 +418,53 @@ export const LOCAL_TOOL_SCHEMAS = [
           supplierId: {
             type: 'string',
             description: 'Opsional: filter ID pemasok tertentu (contoh SUP-01).'
+          },
+          quantities: {
+            type: 'object',
+            description:
+              'Opsional: peta kode SKU ke jumlah pesanan revisi (contoh {"BHN-001": 15, "BHN-002": 20}). Jika diisi, hanya SKU tersebut yang dimasukkan dengan jumlah baru.',
+            additionalProperties: { type: 'number' }
           }
         },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'record_transactions',
+      description:
+        'Catat transaksi pemasukan (nilai amount positif) atau pengeluaran (nilai amount negatif) ke buku kas SQLite lokal.',
+      parameters: {
+        type: 'object',
+        properties: {
+          entries: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                txDate: {
+                  type: 'string',
+                  description: 'Tanggal transaksi format YYYY-MM-DD (opsional, default hari ini).'
+                },
+                description: { type: 'string', description: 'Keterangan transaksi.' },
+                source: {
+                  type: 'string',
+                  description: 'Kanal pembayaran, misalnya QRIS, Tunai, atau Transfer.'
+                },
+                amount: {
+                  type: 'number',
+                  description: 'Nominal rupiah bulat (positif untuk pemasukan, negatif untuk pengeluaran).'
+                },
+                note: { type: 'string', description: 'Catatan tambahan opsional.' }
+              },
+              required: ['description', 'source', 'amount'],
+              additionalProperties: false
+            }
+          }
+        },
+        required: ['entries'],
         additionalProperties: false
       }
     }
@@ -305,16 +516,49 @@ export function executeLocalTool(
       const res = runReconcileQrisCsv(args)
       return { structuredContent: res.structuredContent, text: res.content[0].text }
     }
+    case 'import_stock_csv': {
+      const args = z.strictObject({ csv: text.max(500000) }).parse(rawArgs ?? {})
+      const res = runImportStockCsv(args, readOnly)
+      return { structuredContent: res.structuredContent, text: res.content[0].text }
+    }
     case 'check_low_stock': {
       z.strictObject({}).parse(rawArgs ?? {})
       const res = runCheckLowStock()
+      return { structuredContent: res.structuredContent, text: res.content[0].text }
+    }
+    case 'record_transactions': {
+      if (readOnly) {
+        throw new Error('Mode baca saja aktif: pencatatan transaksi membutuhkan mode Tanya dulu.')
+      }
+      const args = z
+        .strictObject({
+          entries: z
+            .array(
+              z.strictObject({
+                txDate: text.optional(),
+                description: text,
+                source: text,
+                amount: z.number(),
+                status: z.enum(['matched', 'discrepancy']).optional(),
+                note: text.optional()
+              })
+            )
+            .min(1)
+        })
+        .parse(rawArgs ?? {})
+      const res = runRecordTransactions(args)
       return { structuredContent: res.structuredContent, text: res.content[0].text }
     }
     case 'draft_purchase_order': {
       if (readOnly) {
         throw new Error('Mode baca saja aktif: pembuatan draf PO membutuhkan mode Tanya dulu.')
       }
-      const args = z.strictObject({ supplierId: text.optional() }).parse(rawArgs ?? {})
+      const args = z
+        .strictObject({
+          supplierId: text.optional(),
+          quantities: z.record(z.string(), z.number().positive()).optional()
+        })
+        .parse(rawArgs ?? {})
       const res = runDraftPurchaseOrder(args)
       return { structuredContent: res.structuredContent, text: res.content[0].text }
     }

@@ -190,6 +190,50 @@ export function listSuppliers(): SupplierRecord[] {
   }))
 }
 
+export function upsertSupplier(input: {
+  id?: string
+  name: string
+  category?: string
+  contactPhone?: string | null
+}): SupplierRecord {
+  const db = getDatabase()
+  const trimmedName = input.name.trim()
+  const existing = db
+    .prepare('SELECT * FROM suppliers WHERE LOWER(name) = LOWER(?) LIMIT 1')
+    .get(trimmedName) as RawSupplierRow | undefined
+
+  if (existing) {
+    return {
+      id: existing.id,
+      name: existing.name,
+      category: existing.category,
+      contactPhone: existing.contact_phone,
+      createdAt: existing.created_at
+    }
+  }
+
+  const id = input.id?.trim() || `SUP-${randomUUID().slice(0, 6).toUpperCase()}`
+  db.prepare(
+    `
+    INSERT INTO suppliers (id, name, category, contact_phone)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      category = excluded.category,
+      contact_phone = COALESCE(excluded.contact_phone, suppliers.contact_phone)
+  `
+  ).run(id, trimmedName, input.category?.trim() || 'Bahan Baku', input.contactPhone ?? null)
+
+  const row = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(id) as RawSupplierRow
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    contactPhone: row.contact_phone,
+    createdAt: row.created_at
+  }
+}
+
 export function listTransactions(): TransactionRecord[] {
   const db = getDatabase()
   const rows = db
@@ -257,6 +301,62 @@ export function listLowStock(): InventoryItemRecord[] {
     `)
     .all() as RawInventoryRow[]
   return rows.map(mapInventory)
+}
+
+export function upsertInventoryItem(input: {
+  id: string
+  name: string
+  stock: number
+  minStock: number
+  unit: string
+  unitPrice: number
+  supplierId: string
+  defaultOrderQty?: number
+}): InventoryItemRecord {
+  const db = getDatabase()
+  const defaultQty =
+    input.defaultOrderQty !== undefined && input.defaultOrderQty > 0
+      ? input.defaultOrderQty
+      : Math.max(1, Math.ceil(input.minStock - input.stock))
+
+  db.prepare(
+    `
+    INSERT INTO inventory_items (
+      id, name, stock, min_stock, unit, unit_price, supplier_id, default_order_qty, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      stock = excluded.stock,
+      min_stock = excluded.min_stock,
+      unit = excluded.unit,
+      unit_price = excluded.unit_price,
+      supplier_id = excluded.supplier_id,
+      default_order_qty = excluded.default_order_qty,
+      updated_at = datetime('now')
+  `
+  ).run(
+    input.id,
+    input.name,
+    input.stock,
+    input.minStock,
+    input.unit,
+    input.unitPrice,
+    input.supplierId,
+    defaultQty
+  )
+
+  const row = db
+    .prepare(
+      `
+      SELECT i.*, s.name AS supplier_name
+      FROM inventory_items i
+      JOIN suppliers s ON s.id = i.supplier_id
+      WHERE i.id = ?
+    `
+    )
+    .get(input.id) as RawInventoryRow
+  return mapInventory(row)
 }
 
 export function updateInventoryStock(id: string, stock: number): InventoryItemRecord | null {
