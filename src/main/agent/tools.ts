@@ -271,7 +271,11 @@ function runDraftPurchaseOrder(args: {
     const po = groups.get(sku.supplierId) ?? {
       supplierId: sku.supplierId,
       supplierName: sku.supplierName,
-      poNumber: 'PO-' + randomUUID(),
+      poNumber:
+        'PO-' +
+        new Date().toISOString().slice(0, 10).replace(/-/g, '') +
+        '-' +
+        randomUUID().slice(0, 6).toUpperCase(),
       items: [],
       totalAmount: 0
     }

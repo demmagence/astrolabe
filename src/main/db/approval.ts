@@ -87,31 +87,276 @@ export function preview(entry: ApprovalQueueRecord) {
   return { ...entry, lines }
 }
 
-async function printPdf(draft: z.infer<typeof document>) {
-  const lines = linesFor(draft)
-  const businessLabel = repo.getBusinessProfile()?.businessName || 'Astrolabe'
-  const subtitle =
-    draft.type === 'profit_loss'
-      ? `Laporan Laba Rugi - ${businessLabel}`
-      : `Purchase Order - ${businessLabel}`
-  const content = lines
-    .join('\n\n')
+function escHtml(value: string): string {
+  return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
+function formatRp(amount: number): string {
+  const abs = Math.abs(Math.round(amount)).toLocaleString('id-ID')
+  return amount < 0 ? `-Rp${abs}` : `Rp${abs}`
+}
+
+async function printPdf(draft: z.infer<typeof document>) {
+  const profile = repo.getBusinessProfile()
+  const businessName = profile?.businessName || 'Astrolabe'
+  const businessType = profile?.businessType || 'Operasional Usaha'
+  const printedDate = new Date().toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  })
+
+  const isPo = draft.type === 'purchase_order'
+  const docBadge = isPo ? 'PURCHASE ORDER' : 'LAPORAN LABA RUGI'
+  const docTitle = isPo
+    ? `Purchase Order ${draft.order.poNumber} - ${businessName}`
+    : `Laporan Laba Rugi - ${businessName}`
+
+  const bodyHtml = isPo
+    ? (() => {
+        const po = draft.order
+        const rowsHtml = po.items
+          .map(
+            (item, idx) => `
+              <tr>
+                <td class="num">${idx + 1}</td>
+                <td>${escHtml(item.name)}</td>
+                <td class="right">${item.qty} ${escHtml(item.unit)}</td>
+                <td class="right">${formatRp(item.unitPrice)}</td>
+                <td class="right strong">${formatRp(item.qty * item.unitPrice)}</td>
+              </tr>`
+          )
+          .join('')
+
+        return `
+          <div class="meta-grid">
+            <div class="meta-box">
+              <div class="meta-label">Kepada Pemasok</div>
+              <div class="meta-value">${escHtml(po.supplierName)}</div>
+            </div>
+            <div class="meta-box">
+              <div class="meta-label">Nomor Purchase Order</div>
+              <div class="meta-value mono">${escHtml(po.poNumber)}</div>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th class="num" style="width:36px">No</th>
+                <th>Nama Barang</th>
+                <th class="right" style="width:110px">Jumlah</th>
+                <th class="right" style="width:125px">Harga Satuan</th>
+                <th class="right" style="width:130px">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+
+          <div class="total-wrap">
+            <div class="total-box">
+              <span class="total-label">Total Pembayaran</span>
+              <span class="total-amount">${formatRp(po.totalAmount)}</span>
+            </div>
+          </div>
+
+          <div class="sign-row">
+            <div>
+              <div class="meta-label">Status Persetujuan</div>
+              <div class="status-ok">Disetujui oleh Pemilik (${escHtml(businessName)})</div>
+            </div>
+          </div>`
+      })()
+    : (() => {
+        const r = draft.report
+        const noteText =
+          r.pendingCount > 0
+            ? `Catatan: ${r.pendingCount} transaksi selisih (${formatRp(r.pendingAmount)}) berada di luar perhitungan kas bersih.`
+            : 'Seluruh transaksi kas dan mutasi QRIS yang tercatat sudah cocok.'
+
+        return `
+          <div class="meta-grid">
+            <div class="meta-box">
+              <div class="meta-label">Nama Usaha</div>
+              <div class="meta-value">${escHtml(businessName)}</div>
+            </div>
+            <div class="meta-box">
+              <div class="meta-label">Basis Pencatatan</div>
+              <div class="meta-value">Berbasis Kas Lokal</div>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Komponen Keuangan</th>
+                <th class="right" style="width:180px">Nominal</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Penjualan Teridentifikasi</td>
+                <td class="right">${formatRp(r.sales)}</td>
+              </tr>
+              <tr>
+                <td>Total Kas Masuk</td>
+                <td class="right">${formatRp(r.cashIn)}</td>
+              </tr>
+              <tr>
+                <td>Total Kas Keluar</td>
+                <td class="right">-${formatRp(r.cashOut)}</td>
+              </tr>
+              <tr class="highlight-row">
+                <td class="strong">Laba Rugi Bersih</td>
+                <td class="right strong">${formatRp(r.netProfit)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="note-box">${escHtml(noteText)}</div>`
+      })()
+
+  const html = `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<title>${escHtml(docTitle)}</title>
+<style>
+  @page { size: A4; margin: 18mm; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #1c1814;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding-bottom: 16px;
+    border-bottom: 2px solid #b38032;
+    margin-bottom: 20px;
+  }
+  .biz-name { font-size: 22px; font-weight: 700; margin: 0; color: #161310; }
+  .biz-type { font-size: 12px; color: #6e665c; margin: 2px 0 0; }
+  .doc-right { text-align: right; }
+  .doc-badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: #f5efe4;
+    color: #8f621c;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+  .doc-date { font-size: 12px; color: #6e665c; margin-top: 6px; }
+  .meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .meta-box {
+    background: #faf8f5;
+    border: 1px solid #e7e1d8;
+    border-radius: 8px;
+    padding: 10px 14px;
+  }
+  .meta-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: #7a7166; margin-bottom: 3px; }
+  .meta-value { font-size: 13.5px; font-weight: 600; color: #1c1814; }
+  .mono { font-family: Consolas, monospace; font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+  th {
+    background: #f4f0e8;
+    color: #4f483f;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 1px solid #ded7cb;
+  }
+  td {
+    padding: 10px;
+    border-bottom: 1px solid #eee9e1;
+    vertical-align: top;
+  }
+  .num { text-align: center; color: #7a7166; }
+  .right { text-align: right; font-variant-numeric: tabular-nums; }
+  .strong { font-weight: 700; color: #161310; }
+  .highlight-row td { background: #faf6ee; border-top: 1px solid #ded2be; border-bottom: 1.5px solid #b38032; }
+  .total-wrap { display: flex; justify-content: flex-end; margin-bottom: 24px; }
+  .total-box {
+    background: #faf6ee;
+    border: 1px solid #e2d2b5;
+    border-radius: 8px;
+    padding: 10px 16px;
+    min-width: 240px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+  }
+  .total-label { font-size: 12px; font-weight: 600; color: #5b5247; }
+  .total-amount { font-size: 16px; font-weight: 700; color: #8f621c; font-variant-numeric: tabular-nums; }
+  .sign-row { margin-top: 12px; padding-top: 14px; border-top: 1px dashed #e2dbd0; }
+  .status-ok { font-size: 12.5px; font-weight: 600; color: #26695d; }
+  .note-box {
+    background: #faf8f5;
+    border: 1px solid #e7e1d8;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: #5b5247;
+  }
+  .footer {
+    margin-top: 32px;
+    padding-top: 10px;
+    border-top: 1px solid #eee9e1;
+    font-size: 11px;
+    color: #8a8176;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1 class="biz-name">${escHtml(businessName)}</h1>
+      <p class="biz-type">${escHtml(businessType)}</p>
+    </div>
+    <div class="doc-right">
+      <div class="doc-badge">${docBadge}</div>
+      <div class="doc-date">Tanggal: ${escHtml(printedDate)}</div>
+    </div>
+  </header>
+
+  ${bodyHtml}
+
+  <footer class="footer">
+    Dokumen ini diterbitkan secara lokal oleh ${escHtml(businessName)} melalui Astrolabe.
+  </footer>
+</body>
+</html>`
+
   const win = new BrowserWindow({
     show: false,
     webPreferences: { sandbox: true, javascript: false }
   })
   try {
-    const html =
-      '<meta charset="utf-8"><style>body{font:15px/1.6 Arial,sans-serif;color:#1b1815;margin:44px}h1{margin:0 0 4px;font-size:24px}p.sub{margin:0 0 24px;color:#666;font-size:13px}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid #ddd;padding-top:18px}</style><h1>Astrolabe</h1><p class="sub">' +
-      subtitle +
-      '</p><pre>' +
-      content +
-      '</pre>'
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
-    return await win.webContents.printToPDF({ pageSize: 'A4' })
+    return await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true })
   } finally {
     win.destroy()
   }
@@ -247,11 +492,12 @@ export async function decide(
       ...newTransactions
     ]
     const report = computeProfitLossSummary(projectedTransactions)
+    const today = new Date().toISOString().slice(0, 10)
     const docTitle =
       typeof entry.payload.outputDocumentTitle === 'string' &&
       entry.payload.outputDocumentTitle.trim()
         ? entry.payload.outputDocumentTitle.trim()
-        : 'Laporan_Laba_Rugi_Des2026.pdf'
+        : `Laporan_Laba_Rugi_${today}.pdf`
     reconciliationPdf = {
       title: docTitle,
       buffer: await printPdf({ type: 'profit_loss', report })
@@ -275,8 +521,13 @@ export async function decide(
         poId: String(entry.payload.poId ?? po.poNumber),
         order: { ...po, items: adjustedItems, totalAmount: adjustedTotal }
       })
+      const supplierSlug = po.supplierName
+        .trim()
+        .replace(/[^a-zA-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 32)
       purchaseOrderPdfs.push({
-        title: `${po.poNumber}.pdf`,
+        title: supplierSlug ? `${po.poNumber}_${supplierSlug}.pdf` : `${po.poNumber}.pdf`,
         buffer: await printPdf(poDraft)
       })
     }
@@ -364,10 +615,18 @@ export async function decide(
               )
                 throw new Error('PO sudah berubah. Ajukan ekspor baru.')
             }
-            const path = writePdfFile(folder, entry.title, pdf)
+            const preferredPdfTitle =
+              draft.type === 'profit_loss'
+                ? `Laporan_Laba_Rugi_${today}.pdf`
+                : `${draft.order.poNumber}.pdf`
+            const path = writePdfFile(folder, preferredPdfTitle, pdf)
             createdFiles.push(path)
+            const displayDocTitle =
+              draft.type === 'profit_loss'
+                ? `Laporan Laba Rugi (${today})`
+                : `${draft.order.poNumber} - ${draft.order.supplierName}`
             repo.addDocument({
-              title: entry.title,
+              title: displayDocTitle,
               docType: draft.type === 'profit_loss' ? 'Laba Rugi' : 'Purchase Order',
               filePath: path,
               sizeLabel: Math.max(1, Math.ceil(pdf.length / 1024)) + ' KB',
