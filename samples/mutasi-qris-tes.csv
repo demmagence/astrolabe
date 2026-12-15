@@ -1,0 +1,7 @@
+tanggal,id_transaksi,kanal,nominal,biaya_mdr,status_settlement,catatan
+2026-12-15,QRIS-20261215-001,QRIS Statis,54615,385,SETTLED,Order pagi Es Kopi Susu & Croissant
+2026-12-15,QRIS-20261215-002,QRIS Dinamis,129090,910,SETTLED,Pesanan 4 cup Matcha & Americano
+2026-12-15,QRIS-20261215-003,QRIS Statis,71496,504,SETTLED,Takeaway counter siang
+2026-12-15,QRIS-20261215-004,QRIS Dinamis,97314,686,PENDING,Settlement tertunda dari gateway
+2026-12-15,QRIS-20261215-005,QRIS Statis,84405,595,SETTLED,Order sore Latte & Pastry
+2026-12-15,QRIS-20261215-006,QRIS Dinamis,163845,1155,SETTLED,Pesanan grup sore

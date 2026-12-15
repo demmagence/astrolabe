@@ -1,0 +1,6 @@
+kode_sku,nama_barang,kategori,stok_saat_ini,batas_minimum,satuan,harga_satuan,pemasok
+KOP-001,Biji Kopi Arabika House Blend,Bahan Baku,2,8,kg,165000,Roastery Kopi Nusantara
+KOP-002,Susu UHT Full Cream 1L,Bahan Baku,5,18,liter,19500,Distributor Dairy Segar
+KOP-003,Sirup Gula Aren Cair 1L,Bahan Baku,2,6,botol,48000,Sentra Gula Aren Lokal
+KOP-004,Cup Plastik 16oz & Tutup,Kemasan,45,150,pcs,1100,Percetakan Kemasan Kafe
+KOP-005,Bubuk Matcha Ceremonial 500g,Bahan Baku,7,4,pack,115000,Supplier Teh & Kopi Jaya
