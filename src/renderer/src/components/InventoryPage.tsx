@@ -172,7 +172,6 @@ export function InventoryPage({
             <h2 className="text-[12px] font-medium uppercase tracking-[0.06em] text-ink-muted">
               Stok Bahan Baku
             </h2>
-            <span className="text-[11.5px] text-ink-muted">Tabel: inventory_items</span>
           </div>
 
           <div className="rounded-2xl bg-floating border border-hairline shadow-[0_12px_32px_rgba(0,0,0,0.35)] overflow-hidden">
