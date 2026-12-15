@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ExternalLink, FileSpreadsheet, FileText, FolderOpen, Upload } from 'lucide-react'
+import { ExternalLink, FileSpreadsheet, FileText, Upload } from 'lucide-react'
 import type { DocumentRecord } from '@shared/db'
 
 interface DocumentsPageProps {
@@ -86,11 +86,6 @@ export function DocumentsPage({
               {workspaceName}
             </p>
           </div>
-
-          <div className="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-floating border border-hairline text-[12px] text-ink-secondary tabular-nums">
-            <FolderOpen className="w-3.5 h-3.5 text-brass shrink-0" />
-            <span>{documents.length} arsip lokal</span>
-          </div>
         </header>
 
         {/* Impor CSV / Mutasi Bank */}
@@ -143,7 +138,6 @@ export function DocumentsPage({
             <h2 className="text-[12px] font-medium uppercase tracking-[0.06em] text-ink-muted">
               Arsip Laporan &amp; Purchase Order
             </h2>
-            <span className="text-[11.5px] text-ink-muted">Tabel: documents</span>
           </div>
 
           <div className="rounded-2xl bg-floating border border-hairline shadow-[0_12px_32px_rgba(0,0,0,0.35)] overflow-hidden">
