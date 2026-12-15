@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Wallet } from 'lucide-react'
+import { AlertCircle, CheckCircle2 } from 'lucide-react'
 import type { TransactionRecord } from '@shared/db'
 
 interface BookkeepingPageProps {
@@ -39,11 +39,6 @@ export function BookkeepingPage({
             <p className="text-[13px] text-ink-secondary mt-1">
               Ringkasan kas lokal dan pencocokan mutasi QRIS · {workspaceName}
             </p>
-          </div>
-
-          <div className="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-floating border border-hairline text-[12px] text-ink-secondary tabular-nums">
-            <Wallet className="w-3.5 h-3.5 text-brass shrink-0" />
-            <span>{transactions.length} transaksi lokal</span>
           </div>
         </header>
 
@@ -110,7 +105,6 @@ export function BookkeepingPage({
             <h2 className="text-[12px] font-medium uppercase tracking-[0.06em] text-ink-muted">
               Catatan Transaksi QRIS &amp; Kas
             </h2>
-            <span className="text-[11.5px] text-ink-muted">Sumber: astrolabe.sqlite</span>
           </div>
 
           <div className="rounded-2xl bg-floating border border-hairline shadow-[0_12px_32px_rgba(0,0,0,0.35)] overflow-hidden">
