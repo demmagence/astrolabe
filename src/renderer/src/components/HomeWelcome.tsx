@@ -1,10 +1,10 @@
 import astrolabeLogo from '../assets/astrolabe-logo.png'
 
 interface HomeWelcomeProps {
-  onOpenLocalInfo: () => void
+  onOpenLocalInfo?: () => void
 }
 
-export function HomeWelcome({ onOpenLocalInfo }: HomeWelcomeProps) {
+export function HomeWelcome(_props: HomeWelcomeProps) {
   return (
     <div className="w-full max-w-[700px] mb-6 px-1">
       <div className="flex items-center gap-3.5">
@@ -20,13 +20,14 @@ export function HomeWelcome({ onOpenLocalInfo }: HomeWelcomeProps) {
       </div>
 
       <div className="pl-[42px] mt-1.5">
-        <button
-          type="button"
-          onClick={onOpenLocalInfo}
-          className="text-[13px] text-ink-muted hover:text-ink-secondary transition-colors underline decoration-ink-muted/40 underline-offset-4 text-left"
+        <a
+          href="https://astrolabe.demmagence.biz.id"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-block text-[13px] text-ink-muted hover:text-ink-secondary transition-colors underline decoration-ink-muted/40 underline-offset-4 text-left"
         >
           Pelajari cara kerja lokal &amp; persetujuan Astrolabe.
-        </button>
+        </a>
       </div>
     </div>
   )
