@@ -64,12 +64,28 @@ class ProxyHttpError extends Error {
   }
 }
 
+function buildProxyHeaders(includeJsonContentType = false): Record<string, string> {
+  const headers: Record<string, string> = {
+    'X-Astrolabe-Client': 'astrolabe-desktop',
+    'X-Astrolabe-Version': app.getVersion()
+  }
+  if (includeJsonContentType) {
+    headers['Content-Type'] = 'application/json'
+  }
+  const clientToken = process.env.ASTROLABE_CLIENT_TOKEN?.trim()
+  if (clientToken) {
+    headers['X-Astrolabe-Token'] = clientToken
+  }
+  return headers
+}
+
 async function getAvailableModels(): Promise<AgentModel[]> {
   if (cachedModels && cachedModels.length > 0 && Date.now() < cacheExpiresAt) {
     return cachedModels
   }
   try {
     const res = await fetch(`${PROXY_URL}/models`, {
+      headers: buildProxyHeaders(false),
       signal: AbortSignal.timeout(8000)
     })
     if (res.ok) {
@@ -139,7 +155,7 @@ async function callChatProxy(
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const res = await fetch(`${PROXY_URL}/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildProxyHeaders(true),
       body: JSON.stringify(body),
       signal
     })
