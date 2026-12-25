@@ -12,8 +12,15 @@ export const reconciliation = z.strictObject({
       transactionId: z.string().nullable(),
       bankReference: z.string().optional(),
       registerAmount: z.int().optional(),
+      settlementStatus: z.string().optional(),
       status: z.enum(['matched', 'discrepancy']),
-      reason: z.enum(['exact', 'amount_mismatch', 'missing_from_bank', 'missing_from_register'])
+      reason: z.enum([
+        'exact',
+        'amount_mismatch',
+        'missing_from_bank',
+        'missing_from_register',
+        'pending_settlement'
+      ])
     })
   )
 })
@@ -35,6 +42,11 @@ function rupiah(text: string) {
   throw new Error('Nominal harus berupa rupiah bulat.')
 }
 
+function isPendingSettlement(status?: string): boolean {
+  if (!status) return false
+  return /^(pending|unsettled|tertunda|hold|on_hold|processing)$/i.test(status.trim())
+}
+
 export function reconcile(csv: string) {
   const delimiter = csv.split(/\r?\n/, 1)[0].includes(';') ? ';' : ','
   const [header, ...records]: string[][] = parse(csv, {
@@ -50,6 +62,7 @@ export function reconcile(csv: string) {
   const date = index('tanggal', 'date', 'tx_date')
   const amount = index('nominal', 'amount', 'jumlah', 'kredit')
   const reference = index('transaction_id', 'id_transaksi', 'id')
+  const settlement = index('status_settlement', 'settlement_status', 'status')
   if (date < 0 || amount < 0) throw new Error('Kolom tanggal dan nominal wajib diisi.')
   const bank = records.map((row) => ({
     date: z
@@ -62,7 +75,8 @@ export function reconcile(csv: string) {
       )
       .parse(row[date]),
     amount: z.int().parse(rupiah(row[amount])),
-    id: row[reference]?.trim()
+    id: row[reference]?.trim(),
+    settlementStatus: settlement >= 0 ? row[settlement]?.trim() || undefined : undefined
   }))
   const dates = new Set(bank.map((row) => dateKey(row.date)))
   const remaining = new Map(
@@ -82,15 +96,23 @@ export function reconcile(csv: string) {
         )
     const found = tx && dateKey(tx.txDate) === dateKey(entry.date) ? tx : undefined
     if (found) remaining.delete(found.id)
-    const exact = found?.amount === entry.amount
+    const pending = isPendingSettlement(entry.settlementStatus)
+    const exact = !pending && found?.amount === entry.amount
     rows.push({
       date: entry.date,
       amount: entry.amount,
       transactionId: found?.id ?? null,
       bankReference: entry.id || undefined,
       registerAmount: found?.amount,
+      settlementStatus: entry.settlementStatus,
       status: exact ? 'matched' : 'discrepancy',
-      reason: exact ? 'exact' : found ? 'amount_mismatch' : 'missing_from_register'
+      reason: pending
+        ? 'pending_settlement'
+        : exact
+          ? 'exact'
+          : found
+            ? 'amount_mismatch'
+            : 'missing_from_register'
     })
   }
   for (const tx of remaining.values()) {

@@ -72,6 +72,10 @@ function adjustments(entry: ApprovalQueueRecord) {
     }))
 }
 
+function isPendingSettlementRow(row: ReturnType<typeof adjustments>[number]): boolean {
+  return 'reason' in row && row.reason === 'pending_settlement'
+}
+
 export function preview(entry: ApprovalQueueRecord) {
   if (entry.actionType === 'purchase_order') return { ...entry, orders: ordersFor(entry) }
   const lines =
@@ -79,8 +83,14 @@ export function preview(entry: ApprovalQueueRecord) {
       ? linesFor(document.parse(entry.payload.document))
       : adjustments(entry).map((r) =>
           [
-            r.transactionId ?? 'Tanpa catatan kasir',
-            r.status === 'matched' ? 'Cocok' : 'Selisih',
+            r.transactionId ??
+              ('bankReference' in r ? r.bankReference : undefined) ??
+              'Tanpa catatan kasir',
+            r.status === 'matched'
+              ? 'Cocok'
+              : isPendingSettlementRow(r)
+                ? 'Tertunda (PENDING)'
+                : 'Selisih',
             r.amount === undefined ? '' : 'Rp' + r.amount.toLocaleString('id-ID')
           ].join(' · ')
         )
@@ -472,6 +482,7 @@ export async function decide(
     const statusById = new Map<string, 'matched' | 'discrepancy'>()
     const newTransactions: ReturnType<typeof repo.listTransactions> = []
     for (const row of adjustments(entry)) {
+      const pending = isPendingSettlementRow(row)
       if (row.transactionId) {
         statusById.set(row.transactionId, entry.payload.report ? row.status : 'matched')
       } else if ('date' in row && typeof row.date === 'string' && typeof row.amount === 'number') {
@@ -482,8 +493,8 @@ export async function decide(
           description: ref ? `Mutasi QRIS (${ref})` : 'Mutasi QRIS',
           source: 'QRIS',
           amount: row.amount,
-          status: 'matched',
-          note: 'Rekonsiliasi ' + id,
+          status: pending ? 'discrepancy' : 'matched',
+          note: pending ? 'Settlement QRIS tertunda (PENDING)' : 'Rekonsiliasi ' + id,
           createdAt: new Date().toISOString()
         })
       }
@@ -569,6 +580,7 @@ export async function decide(
           if (entry.actionType === 'reconciliation') {
             const transactions = new Map(repo.listTransactions().map((t) => [t.id, t]))
             for (const row of adjustments(entry)) {
+              const pending = isPendingSettlementRow(row)
               if (!row.transactionId) {
                 if ('date' in row && typeof row.date === 'string' && typeof row.amount === 'number') {
                   const ref = 'bankReference' in row ? row.bankReference : undefined
@@ -578,8 +590,8 @@ export async function decide(
                     description: ref ? `Mutasi QRIS (${ref})` : 'Mutasi QRIS',
                     source: 'QRIS',
                     amount: row.amount,
-                    status: 'matched',
-                    note: 'Rekonsiliasi ' + id
+                    status: pending ? 'discrepancy' : 'matched',
+                    note: pending ? 'Settlement QRIS tertunda (PENDING)' : 'Rekonsiliasi ' + id
                   })
                 }
                 continue
@@ -590,7 +602,10 @@ export async function decide(
               if (!tx || (expected !== undefined && tx.amount !== expected))
                 throw new Error('Transaksi sudah berubah.')
               const nextStatus = entry.payload.report ? row.status : 'matched'
-              repo.updateTransactionStatus(tx.id, nextStatus, 'Rekonsiliasi ' + id)
+              const nextNote = pending
+                ? 'Settlement QRIS tertunda (PENDING)'
+                : 'Rekonsiliasi ' + id
+              repo.updateTransactionStatus(tx.id, nextStatus, nextNote)
             }
             if (reconciliationPdf) {
               const path = writePdfFile(folder, reconciliationPdf.title, reconciliationPdf.buffer)

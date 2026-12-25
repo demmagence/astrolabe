@@ -214,7 +214,9 @@ export function FloatingArtifactPanel({
                 ? 'Tidak ditemukan di mutasi QRIS'
                 : r.reason === 'amount_mismatch'
                   ? `Selisih nominal (kasir: ${formatRupiah(r.registerAmount ?? 0)})`
-                  : null
+                  : r.reason === 'pending_settlement'
+                    ? 'Settlement tertunda (PENDING)'
+                    : null
           return {
             id: r.transactionId || r.bankReference || `row-${index}`,
             txDate: r.date ?? '-',
