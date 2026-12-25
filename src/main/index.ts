@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'fs'
-import { basename, join } from 'path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'fs'
+import { basename, isAbsolute, join, relative, resolve } from 'path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import {
@@ -13,6 +13,15 @@ import { closeDatabase, initDatabase } from './db/database'
 import { registerDatabaseIpcHandlers } from './db/ipc'
 import { registerAgent } from './agent/runtime'
 import { getDatabaseSummary, resetDemoDatabase } from './db/repository'
+
+function isPathWithinDirectory(targetPath: string, allowedDir: string): boolean {
+  const base = resolve(allowedDir)
+  const target = resolve(targetPath)
+  const baseNorm = process.platform === 'win32' ? base.toLowerCase() : base
+  const targetNorm = process.platform === 'win32' ? target.toLowerCase() : target
+  const rel = relative(baseNorm, targetNorm)
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
 
 function logStartup(step: string): void {
   try {
@@ -161,14 +170,37 @@ function registerIpcHandlers(): void {
       if (typeof filePath !== 'string' || !filePath.trim()) {
         return { ok: false, error: 'Lokasi file lokal belum tersedia.' }
       }
-      const docsFolder = join(app.getPath('documents'), 'Astrolabe')
-      if (filePath === docsFolder && !existsSync(filePath)) {
-        mkdirSync(filePath, { recursive: true })
+      const docsFolder = resolve(app.getPath('documents'), 'Astrolabe')
+      const userDataFolder = resolve(app.getPath('userData'))
+      const resolvedPath = resolve(filePath.trim())
+      const isAllowed =
+        isPathWithinDirectory(resolvedPath, docsFolder) ||
+        isPathWithinDirectory(resolvedPath, userDataFolder)
+      if (!isAllowed) {
+        return {
+          ok: false,
+          error: 'Akses ditolak: lokasi file berada di luar folder penyimpanan Astrolabe.'
+        }
       }
-      if (!existsSync(filePath)) {
+      if (resolvedPath === docsFolder && !existsSync(resolvedPath)) {
+        mkdirSync(docsFolder, { recursive: true })
+      }
+      if (!existsSync(resolvedPath)) {
         return { ok: false, error: 'File tidak ditemukan di lokasi penyimpanan lokal.' }
       }
-      const errorMessage = await shell.openPath(filePath)
+      try {
+        const realTarget = realpathSync(resolvedPath)
+        const realAllowedDirs = [docsFolder, userDataFolder].filter((dir) => existsSync(dir)).map((dir) => realpathSync(dir))
+        if (!realAllowedDirs.some((dir) => isPathWithinDirectory(realTarget, dir))) {
+          return {
+            ok: false,
+            error: 'Akses ditolak: lokasi file berada di luar folder penyimpanan Astrolabe.'
+          }
+        }
+      } catch {
+        return { ok: false, error: 'Akses ditolak: gagal memverifikasi lokasi file lokal.' }
+      }
+      const errorMessage = await shell.openPath(resolvedPath)
       if (errorMessage) {
         return { ok: false, error: errorMessage }
       }
