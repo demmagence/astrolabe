@@ -1,13 +1,39 @@
-import { getApiKey, getLiveModels, setCors, UPSTREAM_URLS } from './_catalog.js'
+import {
+  checkRateLimit,
+  getApiKey,
+  getLiveModels,
+  isOriginAllowed,
+  setCors,
+  UPSTREAM_URLS,
+  validateChatPayload,
+  verifyClientAccess
+} from './_catalog.js'
 
 export default async function handler(req, res) {
-  setCors(res)
+  setCors(req, res)
+  if (!isOriginAllowed(req)) {
+    return res.status(403).json({ error: 'Origin tidak diizinkan.' })
+  }
   if (req.method === 'OPTIONS') return res.status(204).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method tidak didukung.' })
 
+  const access = verifyClientAccess(req)
+  if (!access.ok) {
+    return res.status(access.status).json({ error: access.error })
+  }
+
+  const rate = checkRateLimit(req, { bucket: 'chat', limit: 20, windowMs: 60_000 })
+  res.setHeader('X-RateLimit-Limit', String(rate.limit))
+  res.setHeader('X-RateLimit-Remaining', String(rate.remaining))
+  if (!rate.allowed) {
+    res.setHeader('Retry-After', String(rate.retryAfterSec))
+    return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' })
+  }
+
   const body = req.body
-  if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
-    return res.status(400).json({ error: 'Pesan tidak boleh kosong.' })
+  const validation = validateChatPayload(req, body)
+  if (!validation.ok) {
+    return res.status(validation.status).json({ error: validation.error })
   }
 
   const available = await getLiveModels()
@@ -24,6 +50,8 @@ export default async function handler(req, res) {
     typeof body.max_tokens === 'number' && body.max_tokens > 0 ? body.max_tokens : 1500,
     2048
   )
+  const rawTemp = typeof body.temperature === 'number' && Number.isFinite(body.temperature) ? body.temperature : 0.3
+  const temperature = Math.min(1, Math.max(0, rawTemp))
 
   let lastStatus = 502
   let lastError = 'Layanan AI tidak merespons.'
@@ -35,7 +63,7 @@ export default async function handler(req, res) {
     const payload = {
       model: candidate.upstreamModel,
       messages: body.messages,
-      temperature: typeof body.temperature === 'number' ? body.temperature : 0.3,
+      temperature,
       max_tokens: maxTokens
     }
     if (Array.isArray(body.tools) && body.tools.length > 0) {
