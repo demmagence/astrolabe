@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { parse } from 'csv-parse/sync'
 import { z } from 'zod'
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import {
   enqueueApproval,
   listLowStock,
@@ -11,12 +10,10 @@ import {
   upsertSupplier
 } from '../db/repository'
 import type { ApprovalActionType } from '@shared/db'
-import { reconcile, reconciliation } from './reconcile'
+import { reconcile } from './reconcile'
 
 const text = z.string().trim().min(1)
 const money = z.int().nonnegative()
-const metrics = { summary: text, ms: z.number().nonnegative() }
-const approval = { status: z.literal('pending_approval'), approvalId: text }
 const sales = z.strictObject({
   sales: money,
   cashIn: money,
@@ -46,18 +43,6 @@ export const transactionEntry = z.strictObject({
   amount: z.int(),
   status: z.enum(['matched', 'discrepancy']),
   note: z.string().nullable().optional()
-})
-const stock = z.strictObject({
-  id: text,
-  name: text,
-  unit: text,
-  stock: z.number(),
-  minStock: z.number(),
-  unitPrice: money,
-  supplierId: text,
-  supplierName: text,
-  defaultOrderQty: z.number().nonnegative(),
-  updatedAt: text
 })
 export const document = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('profit_loss'), report: sales }),
@@ -595,70 +580,4 @@ export function executeLocalTool(
     default:
       throw new Error(`Alat lokal tidak dikenal: ${name}`)
   }
-}
-
-export function registerTools(server: McpServer) {
-  server.registerTool(
-    'get_sales_summary',
-    {
-      description:
-        'Penjualan dan laba rugi berbasis kas seluruh periode. Transaksi selisih dihitung terpisah.',
-      inputSchema: z.strictObject({}),
-      outputSchema: z.strictObject({ ...metrics, report: sales })
-    },
-    () => runGetSalesSummary()
-  )
-
-  server.registerTool(
-    'reconcile_qris_csv',
-    {
-      description:
-        'Cocokkan CSV tanggal,nominal dan opsional id_transaksi dengan QRIS pada tanggal terkait. Gunakan tanggal seperti catatan kasir (contoh 12 Des). Ajukan jurnal hanya bila diminta.',
-      inputSchema: z.strictObject({
-        csv: text.max(500000),
-        proposeAdjustment: z.boolean().optional()
-      }),
-      outputSchema: z.strictObject({
-        ...metrics,
-        report: reconciliation,
-        ...z.strictObject(approval).partial().shape
-      })
-    },
-    (args) => runReconcileQrisCsv(args)
-  )
-
-  server.registerTool(
-    'check_low_stock',
-    {
-      description: 'Bahan baku di bawah stok minimum beserta pemasok dan harga beli.',
-      inputSchema: z.strictObject({}),
-      outputSchema: z.strictObject({ ...metrics, items: z.array(stock) })
-    },
-    () => runCheckLowStock()
-  )
-
-  server.registerTool(
-    'draft_purchase_order',
-    {
-      description:
-        'Ajukan draf PO per pemasok untuk stok menipis. Tanpa supplierId, sertakan semua pemasok.',
-      inputSchema: z.strictObject({ supplierId: text.optional() }),
-      outputSchema: z.strictObject({ ...metrics, ...approval, orders: z.array(order).min(1) })
-    },
-    (args) => runDraftPurchaseOrder(args)
-  )
-
-  server.registerTool(
-    'export_document_pdf',
-    {
-      description:
-        'Siapkan ekspor PDF laba rugi atau PO berdasarkan poId. Penerbitan menunggu persetujuan pemilik.',
-      inputSchema: z.strictObject({
-        type: z.enum(['profit_loss', 'purchase_order']),
-        poId: text.optional()
-      }),
-      outputSchema: z.strictObject({ ...metrics, ...approval, document })
-    },
-    (args) => runExportDocumentPdf(args)
-  )
 }
