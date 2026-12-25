@@ -121,8 +121,8 @@ function buildSystemPrompt(mode: 'ask' | 'read_only'): string {
 
   const modeRule =
     mode === 'read_only'
-      ? 'Mode saat ini adalah MODE BACA SAJA: kamu hanya boleh membaca dan menganalisis data lokal (get_sales_summary, check_low_stock, import_stock_csv untuk analisis, atau reconcile_qris_csv tanpa proposeAdjustment). Jangan mengajukan penulisan data.'
-      : 'Mode saat ini adalah TANYA DULU (Human-in-the-Loop): kamu bebas membaca data lokal, dan untuk aksi tulis (import_stock_csv, record_transactions, reconcile_qris_csv dengan proposeAdjustment=true, draft_purchase_order, export_document_pdf) kamu harus memanggil tool terkait.'
+      ? 'Mode saat ini adalah MODE BACA SAJA: kamu hanya boleh membaca dan menganalisis data lokal (get_sales_summary, check_low_stock, import_stock_csv untuk analisis baca saja, atau reconcile_qris_csv tanpa proposeAdjustment). Jangan mengajukan penulisan data.'
+      : 'Mode saat ini adalah TANYA DULU (Human-in-the-Loop): kamu bebas membaca data lokal dan mengimpor CSV stok yang diunggah pemilik (import_stock_csv), sedangkan seluruh mutasi keuangan & penerbitan dokumen (record_transactions, reconcile_qris_csv dengan proposeAdjustment=true, draft_purchase_order, export_document_pdf) masuk ke antrean persetujuan pemilik terlebih dahulu.'
 
   return [
     'Kamu adalah Astrolabe, asisten operasional dan keuangan lokal untuk UMKM Indonesia.',

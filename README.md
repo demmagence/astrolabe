@@ -16,7 +16,7 @@
 
 **Astrolabe** adalah aplikasi desktop **local-first** untuk membantu pelaku UMKM Indonesia mengelola pencatatan kas, rekonsiliasi mutasi QRIS, pemantauan stok bahan baku, penyusunan Purchase Order (PO), hingga penerbitan dokumen PDF resmi.
 
-Seluruh data operasional disimpan secara lokal di perangkat pengguna menggunakan SQLite (`astrolabe.sqlite`). Agen AI membantu menganalisis data dan menyiapkan draf tindakan, sementara setiap aksi yang mengubah catatan atau menerbitkan dokumen melewati gerbang persetujuan pemilik (**Human-in-the-Loop**).
+Seluruh data operasional disimpan secara lokal di perangkat pengguna menggunakan SQLite (`astrolabe.sqlite`). Agen AI membantu menganalisis data dan menyiapkan draf tindakan, sementara seluruh mutasi keuangan (pencatatan transaksi kas, penyesuaian rekonsiliasi QRIS, pengesahan Purchase Order) dan penerbitan dokumen PDF resmi wajib melewati gerbang persetujuan pemilik (**Human-in-the-Loop**). Impor katalog stok CSV dari berkas yang diunggah langsung oleh pemilik (`import_stock_csv`) berfungsi sebagai *input ingestion* persiapan pengecekan stok & draf PO, dan tetap dinonaktifkan penulisannya saat `Mode baca saja` aktif.
 
 ### Arsitektur Singkat
 
@@ -38,9 +38,9 @@ flowchart LR
 
 - **Onboarding Usaha Lokal:** Setup awal profil usaha (nama usaha, bidang usaha, metode pembayaran, serta catatan bahan baku/pemasok rutin) tanpa memerlukan akun cloud.
 - **Astrolabe Auto & Multi-Model:** Pilihan model **Astrolabe Auto** (otomatis beralih berurutan dari `Gemini 3.5 Flash Lite` -> `GPT OSS 120B` -> `Qwen 3.8 27B` jika terjadi gangguan), serta pilihan manual per model dengan memori aksi & model per ruang chat.
-- **Dua Mode Operasi Agen:**
-  - `Tanya dulu` (Human-in-the-Loop): setiap pengajuan rekonsiliasi, draf PO, dan ekspor PDF masuk ke antrean persetujuan pemilik terlebih dahulu.
-  - `Mode baca saja`: agen hanya membaca dan menganalisis data lokal tanpa izin menulis atau mengajukan mutasi.
+- **Dua Mode Operasi Agen & Batas HITL yang Jelas:**
+  - `Tanya dulu` (Human-in-the-Loop): seluruh mutasi pembukuan (`record_transactions`, penyesuaian rekonsiliasi QRIS), draf Purchase Order (`draft_purchase_order`), dan ekspor PDF resmi (`export_document_pdf`) masuk ke antrean persetujuan pemilik terlebih dahulu; sedangkan unggahan CSV stok milik pemilik (`import_stock_csv`) bekerja sebagai *input ingestion* katalog awal sebelum penyusunan draf PO.
+  - `Mode baca saja`: agen hanya membaca dan menganalisis data lokal (termasuk memeriksa CSV stok tanpa menulis ke SQLite) tanpa izin menulis atau mengajukan mutasi.
 - **Rekonsiliasi Mutasi QRIS (CSV):** Mengunggah CSV mutasi QRIS untuk dicocokkan dengan buku kas lokal, menampilkan selisih di panel kanan, dan mencatat transaksi yang disetujui ke pembukuan.
 - **Impor Stok CSV & Draf Purchase Order:** Menyinkronkan stok bahan baku dari file CSV, mendeteksi item di bawah batas minimum, menyusun draf PO per pemasok, serta mendukung revisi jumlah pesanan secara langsung atau lewat catatan revisi ke agen.
 - **Pencatatan Kas & Ekspor PDF Resmi:** Mencatat pemasukan/pengeluaran harian, menghitung ringkasan laba rugi berbasis kas, dan menerbitkan PDF berformat A4 (`Laporan Laba Rugi` & `Purchase Order`) ke folder `Documents\Astrolabe`.
@@ -154,9 +154,12 @@ Setelah menyelesaikan **Onboarding** (misalnya untuk usaha *Kedai Kopi*), Anda d
    - Pada panel kanan, Anda dapat mengubah jumlah pesanan langsung dengan tombol `- / +` atau menulis catatan revisi (mis. *"Ubah pesanan Biji Kopi menjadi 10 kg"*) lalu klik **Minta Revisi**.
    - Klik **Setujui** untuk memperbarui stok di halaman **Stok & PO** sekaligus menerbitkan file PDF PO ke halaman **Dokumen**.
 
-3. **Pencatatan Kas & Ekspor PDF Laba Rugi:**
+3. **Pencatatan Kas (HITL) & Ekspor PDF Laba Rugi:**
    - Kirim prompt tanpa file:
-     > Catat pemasukan penjualan hari ini Rp1.450.000 via QRIS dan pengeluaran beli es batu Rp55.000 tunai, lalu siapkan ekspor PDF laporan laba rugi.
+     > Catat pemasukan penjualan hari ini Rp1.450.000 via QRIS dan pengeluaran beli es batu Rp55.000 tunai.
+   - Tinjau rincian pemasukan & pengeluaran pada panel persetujuan kanan lalu klik **Setujui** agar transaksi masuk ke halaman **Pembukuan** dan tercatat di jejak audit lokal.
+   - Setelah disetujui, kirim prompt lanjut:
+     > Siapkan ekspor PDF laporan laba rugi.
    - Setujui draf ekspor di panel kanan, lalu buka PDF hasilnya di halaman **Dokumen Lokal** atau melalui tombol **Buka Folder** di halaman **Pengaturan**.
 
 ---

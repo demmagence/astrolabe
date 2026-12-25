@@ -1,6 +1,10 @@
 export type TransactionStatus = 'matched' | 'discrepancy'
 export type PurchaseOrderStatus = 'draft' | 'approved' | 'rejected'
-export type ApprovalActionType = 'reconciliation' | 'purchase_order' | 'export_pdf'
+export type ApprovalActionType =
+  | 'reconciliation'
+  | 'purchase_order'
+  | 'export_pdf'
+  | 'record_transactions'
 export type ApprovalStatus =
   | 'pending_approval'
   | 'approved'

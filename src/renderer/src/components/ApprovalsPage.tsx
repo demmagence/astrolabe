@@ -18,6 +18,8 @@ function getActionLabel(actionType: ApprovalActionType | string): string {
       return 'Draf Purchase Order'
     case 'export_pdf':
       return 'Ekspor Dokumen'
+    case 'record_transactions':
+      return 'Catat Transaksi Kas'
     case 'workspace_initialized':
       return 'Inisialisasi Data'
     default:
