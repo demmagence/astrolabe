@@ -8,7 +8,7 @@ interface QuickWorkflowChipsProps {
 const QUICK_WORKFLOWS = [
   {
     id: 'daily-brief',
-    label: 'Ringkasan Usaha Hari Ini',
+    label: 'Ringkasan Hari Ini',
     icon: Sparkles,
     iconClass: 'text-brass',
     prompt:
@@ -16,7 +16,7 @@ const QUICK_WORKFLOWS = [
   },
   {
     id: 'reconcile-qris',
-    label: 'Rekonsiliasi Mutasi QRIS',
+    label: 'Rekonsiliasi QRIS',
     icon: RefreshCw,
     iconClass: 'text-[#6FA6A2]',
     prompt:
@@ -24,7 +24,7 @@ const QUICK_WORKFLOWS = [
   },
   {
     id: 'restock-po',
-    label: 'Cek Stok & Susun PO',
+    label: 'Cek Stok & PO',
     icon: PackageCheck,
     iconClass: 'text-brass',
     prompt:
@@ -32,7 +32,7 @@ const QUICK_WORKFLOWS = [
   },
   {
     id: 'export-pl-pdf',
-    label: 'Laporan Laba Rugi PDF',
+    label: 'Laporan Laba Rugi',
     icon: FileText,
     iconClass: 'text-[#6FA6A2]',
     prompt:
@@ -57,7 +57,7 @@ export function QuickWorkflowChips({
             type="button"
             disabled={disabled}
             onClick={() => onSelectPrompt(item.prompt)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-composer-inner/80 hover:bg-composer-inner border border-composer-border/80 hover:border-brass/40 text-[12.5px] text-ink-secondary hover:text-ink-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-composer-inner/80 hover:bg-composer-inner border border-composer-border/80 hover:border-brass/40 text-[12px] text-ink-secondary hover:text-ink-primary whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Icon className={`w-3.5 h-3.5 shrink-0 ${item.iconClass}`} />
             <span>{item.label}</span>
