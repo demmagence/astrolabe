@@ -12,6 +12,11 @@ import type {
   TransactionRecord
 } from '@shared/db'
 import {
+  MAX_AGENT_PROMPT_CHARS,
+  MAX_CSV_CHARS,
+  truncateCsvAtLineBoundary
+} from '@shared/csv'
+import {
   AVAILABLE_MODELS,
   DEFAULT_MODELS,
   type AgentHistoryMessage,
@@ -44,7 +49,6 @@ import type {
 
 const RECENTS_STORAGE_KEY = 'astrolabe:recent-sessions:v2'
 const DEFAULT_MODEL_STORAGE_KEY = 'astrolabe:default-model:v1'
-const MAX_CSV_CHARS = 16000
 
 function loadStoredDefaultModel(): AstrolabeModelId {
   try {
@@ -120,17 +124,29 @@ function decisionStatusLabel(decision: Exclude<ApprovalStatus, 'pending_approval
 }
 
 function buildAgentPrompt(text: string, files: ComposerAttachment[]): string {
-  const base = text.trim() || 'Analisis lampiran CSV yang dikirim.'
-  if (files.length === 0) return base
+  const rawBase = text.trim() || 'Analisis lampiran CSV yang dikirim.'
+  if (files.length === 0) return rawBase.slice(0, MAX_AGENT_PROMPT_CHARS)
+
+  const base = rawBase.slice(0, Math.min(rawBase.length, 2000))
+  const headers = files.map((file) => `Lampiran CSV (${file.name}):\n`)
+  const separatorOverhead = 2 + Math.max(0, files.length - 1) * 2
+  const headersOverhead = headers.reduce((sum, header) => sum + header.length, 0)
+  const totalCsvBudget = Math.max(
+    0,
+    MAX_AGENT_PROMPT_CHARS - base.length - separatorOverhead - headersOverhead
+  )
+  const perFileBudget = Math.floor(totalCsvBudget / files.length)
 
   const csvBlocks = files
-    .map((file) => {
-      const body = file.content ? file.content.slice(0, MAX_CSV_CHARS) : '(isi tidak tersedia)'
-      return `Lampiran CSV (${file.name}):\n${body}`
+    .map((file, idx) => {
+      const body = file.content
+        ? truncateCsvAtLineBoundary(file.content, Math.min(MAX_CSV_CHARS, perFileBudget)).content
+        : '(isi tidak tersedia)'
+      return `${headers[idx]}${body}`
     })
     .join('\n\n')
 
-  return `${base}\n\n${csvBlocks}`.slice(0, 15800)
+  return `${base}\n\n${csvBlocks}`
 }
 
 export default function App() {
@@ -179,10 +195,11 @@ export default function App() {
         ...session,
         messages: session.messages.map((msg) => ({
           ...msg,
-          attachments: msg.attachments?.map(({ id, name, sizeLabel }) => ({
+          attachments: msg.attachments?.map(({ id, name, sizeLabel, truncated }) => ({
             id,
             name,
-            sizeLabel
+            sizeLabel,
+            ...(truncated ? { truncated: true } : {})
           }))
         }))
       }))
@@ -604,7 +621,8 @@ export default function App() {
       id: `${Date.now()}-${picked.name}`,
       name: picked.name,
       sizeLabel: picked.sizeLabel,
-      content: picked.content
+      content: picked.content,
+      truncated: picked.truncated
     }
 
     setAttachments((prev) => [...prev, attachment])
@@ -688,8 +706,11 @@ export default function App() {
     const nextAttachments: ComposerAttachment[] = await Promise.all(
       fileArray.map(async (file, index) => {
         let content: string | undefined
+        let truncated = false
         try {
-          content = (await file.text()).slice(0, MAX_CSV_CHARS)
+          const result = truncateCsvAtLineBoundary(await file.text(), MAX_CSV_CHARS)
+          content = result.content
+          truncated = result.truncated
         } catch {
           content = undefined
         }
@@ -697,7 +718,8 @@ export default function App() {
           id: `${Date.now()}-${index}-${file.name}`,
           name: file.name,
           sizeLabel: formatFileSize(file.size),
-          content
+          content,
+          truncated
         }
       })
     )

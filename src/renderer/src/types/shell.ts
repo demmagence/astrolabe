@@ -15,6 +15,7 @@ export interface ComposerAttachment {
   name: string
   sizeLabel: string
   content?: string
+  truncated?: boolean
 }
 
 export type ToolStepStatus = 'running' | 'completed' | 'failed' | 'waiting_hitl'
