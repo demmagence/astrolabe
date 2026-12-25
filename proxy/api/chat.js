@@ -9,6 +9,9 @@ import {
   verifyClientAccess
 } from './_catalog.js'
 
+const ASTROLABE_AUTO_MODEL_ID = 'astrolabe-auto'
+const UPSTREAM_TIMEOUT_MS = 18_000
+
 export default async function handler(req, res) {
   setCors(req, res)
   if (!isOriginAllowed(req)) {
@@ -41,10 +44,17 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'Layanan AI belum dikonfigurasi.' })
   }
 
-  const requested = available.find((m) => m.id === body.model)
-  const candidates = requested
-    ? [requested, ...available.filter((m) => m.id !== requested.id)]
-    : available
+  const isAuto = !body.model || body.model === ASTROLABE_AUTO_MODEL_ID
+  let candidates
+  if (isAuto) {
+    candidates = available
+  } else {
+    const requested = available.find((m) => m.id === body.model)
+    if (!requested) {
+      return res.status(400).json({ error: 'Model yang dipilih tidak tersedia.' })
+    }
+    candidates = [requested]
+  }
 
   const maxTokens = Math.min(
     typeof body.max_tokens === 'number' && body.max_tokens > 0 ? body.max_tokens : 1500,
@@ -80,7 +90,8 @@ export default async function handler(req, res) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
       })
 
       const responseText = await upstreamRes.text()
@@ -93,10 +104,11 @@ export default async function handler(req, res) {
       lastError = responseText.slice(0, 300)
 
       if (
-        upstreamRes.status === 404 ||
-        upstreamRes.status === 429 ||
-        upstreamRes.status === 503 ||
-        upstreamRes.status >= 500
+        candidates.length > 1 &&
+        (upstreamRes.status === 404 ||
+          upstreamRes.status === 429 ||
+          upstreamRes.status === 503 ||
+          upstreamRes.status >= 500)
       ) {
         continue
       }

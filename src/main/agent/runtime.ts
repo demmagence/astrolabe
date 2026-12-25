@@ -17,12 +17,6 @@ const PROXY_URL = (
   process.env.ASTROLABE_PROXY_URL || 'https://api-astrolabe.demmagence.biz.id'
 ).replace(/\/+$/, '')
 
-const AUTO_FALLBACK_CHAIN = [
-  'gemini-3.5-flash-lite',
-  'openai/gpt-oss-120b',
-  'qwen/qwen3.8-27b'
-] as const
-
 const MODEL_CACHE_TTL_MS = 5 * 60 * 1000
 let cachedModels: AgentModel[] | null = null
 let cacheExpiresAt = 0
@@ -190,25 +184,12 @@ async function callChatProxyWithFallback(
   },
   signal: AbortSignal
 ): Promise<ChatCompletionResponse> {
-  if (body.model !== ASTROLABE_AUTO_MODEL_ID) {
-    return callChatProxy(body, signal, 2)
+  const maxAttempts = body.model === ASTROLABE_AUTO_MODEL_ID ? 1 : 2
+  const response = await callChatProxy(body, signal, maxAttempts)
+  if (!response.choices?.[0]?.message) {
+    throw new Error('Respons model kosong.')
   }
-
-  let lastError: unknown = new Error('Semua model gagal merespons.')
-  for (const candidateModel of AUTO_FALLBACK_CHAIN) {
-    signal.throwIfAborted()
-    try {
-      const response = await callChatProxy({ ...body, model: candidateModel }, signal, 1)
-      if (!response.choices?.[0]?.message) {
-        throw new Error('Respons model kosong.')
-      }
-      return response
-    } catch (err) {
-      if (signal.aborted) throw err
-      lastError = err
-    }
-  }
-  throw lastError
+  return response
 }
 
 async function runAgent(request: AgentRequest, emit: Emit, signal: AbortSignal): Promise<void> {
