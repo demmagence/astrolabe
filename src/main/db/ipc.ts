@@ -38,8 +38,5 @@ export function registerDatabaseIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.DB_GET_PROFILE, () => repo.getBusinessProfile())
   ipcMain.handle(IPC_CHANNELS.DB_SAVE_PROFILE, (_e, input) => repo.saveBusinessProfile(input))
 
-  ipcMain.handle(IPC_CHANNELS.DB_RESET_DEMO, () => {
-    repo.requireWritable()
-    return repo.resetDemoDatabase()
-  })
+  ipcMain.handle(IPC_CHANNELS.DB_RESET_DEMO, () => repo.resetDemoDatabase())
 }
