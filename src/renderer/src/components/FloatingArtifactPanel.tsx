@@ -56,6 +56,8 @@ function getActionLabel(actionType: ApprovalQueueRecord['actionType']): string {
       return 'Draf PO'
     case 'export_pdf':
       return 'Ekspor Dokumen'
+    case 'record_transactions':
+      return 'Catat Transaksi'
   }
 }
 
@@ -178,6 +180,35 @@ export function FloatingArtifactPanel({
       }, 0),
     [poItems, quantities]
   )
+
+  const proposedTransactions = useMemo(() => {
+    if (!approval || approval.actionType !== 'record_transactions') {
+      return { entries: [] as TransactionRecord[], totalIn: 0, totalOut: 0 }
+    }
+    const raw = Array.isArray(approval.payload?.entries)
+      ? (approval.payload.entries as Array<{
+          txDate?: string
+          description?: string
+          source?: string
+          amount?: number
+          status?: 'matched' | 'discrepancy'
+          note?: string | null
+        }>)
+      : []
+    const entries: TransactionRecord[] = raw.map((item, idx) => ({
+      id: `draft-tx-${idx}`,
+      txDate: item.txDate ?? '-',
+      description: item.description ?? 'Transaksi Kas',
+      source: item.source ?? 'Kas',
+      amount: typeof item.amount === 'number' ? item.amount : 0,
+      status: item.status === 'discrepancy' ? 'discrepancy' : 'matched',
+      note: item.note ?? null,
+      createdAt: item.txDate ?? ''
+    }))
+    const totalIn = entries.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0)
+    const totalOut = entries.filter((e) => e.amount < 0).reduce((s, e) => s - e.amount, 0)
+    return { entries, totalIn, totalOut }
+  }, [approval])
 
   const reconciliationMetrics = useMemo(() => {
     if (!approval || approval.actionType !== 'reconciliation') {
@@ -502,6 +533,68 @@ export function FloatingArtifactPanel({
               <span className="text-[17px] font-semibold text-brass tabular-nums">
                 {formatRupiah(totalEstimate)}
               </span>
+            </div>
+          </>
+        )}
+
+        {/* Catat Transaksi Kas */}
+        {approval.actionType === 'record_transactions' && (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl bg-composer-inner border border-composer-border p-3 flex flex-col gap-1">
+                <span className="text-[11px] uppercase tracking-[0.05em] text-ink-muted">
+                  Pemasukan
+                </span>
+                <span className="text-[17px] font-semibold text-teal-light tabular-nums">
+                  {formatRupiah(proposedTransactions.totalIn)}
+                </span>
+                <span className="text-[11px] text-ink-muted">Kas masuk</span>
+              </div>
+
+              <div className="rounded-xl bg-composer-inner border border-composer-border p-3 flex flex-col gap-1">
+                <span className="text-[11px] uppercase tracking-[0.05em] text-ink-muted">
+                  Pengeluaran
+                </span>
+                <span className="text-[17px] font-semibold text-danger tabular-nums">
+                  {formatRupiah(proposedTransactions.totalOut)}
+                </span>
+                <span className="text-[11px] text-ink-muted">Kas keluar</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-ink-muted">
+                Draf Transaksi ({proposedTransactions.entries.length} pos)
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {proposedTransactions.entries.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="rounded-xl bg-composer-inner border border-composer-border p-3 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex flex-col gap-0.5">
+                      <div className="text-[12.5px] font-medium text-ink-primary leading-snug">
+                        {tx.description}
+                      </div>
+                      <div className="text-[11px] text-ink-muted">
+                        {tx.txDate} · {tx.source}
+                      </div>
+                      {tx.note && (
+                        <div className="text-[11.5px] text-ink-secondary mt-1">{tx.note}</div>
+                      )}
+                    </div>
+
+                    <div
+                      className={`text-[12.5px] font-semibold tabular-nums shrink-0 ${
+                        tx.amount < 0 ? 'text-danger' : 'text-teal-light'
+                      }`}
+                    >
+                      {tx.amount > 0 ? `+${formatRupiah(tx.amount)}` : formatRupiah(tx.amount)}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </>
         )}

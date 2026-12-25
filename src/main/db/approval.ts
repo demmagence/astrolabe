@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ApprovalQueueRecord } from '@shared/db'
-import { document, order } from '../agent/tools'
+import { document, order, transactionEntry } from '../agent/tools'
 import { reconciliation } from '../agent/reconcile'
 import { getDatabase } from './database'
 import * as repo from './repository'
@@ -72,6 +72,10 @@ function adjustments(entry: ApprovalQueueRecord) {
     }))
 }
 
+function proposedTransactionsFor(entry: ApprovalQueueRecord) {
+  return z.array(transactionEntry).min(1).parse(entry.payload.entries)
+}
+
 function isPendingSettlementRow(row: ReturnType<typeof adjustments>[number]): boolean {
   return 'reason' in row && row.reason === 'pending_settlement'
 }
@@ -81,19 +85,23 @@ export function preview(entry: ApprovalQueueRecord) {
   const lines =
     entry.actionType === 'export_pdf'
       ? linesFor(document.parse(entry.payload.document))
-      : adjustments(entry).map((r) =>
-          [
-            r.transactionId ??
-              ('bankReference' in r ? r.bankReference : undefined) ??
-              'Tanpa catatan kasir',
-            r.status === 'matched'
-              ? 'Cocok'
-              : isPendingSettlementRow(r)
-                ? 'Tertunda (PENDING)'
-                : 'Selisih',
-            r.amount === undefined ? '' : 'Rp' + r.amount.toLocaleString('id-ID')
-          ].join(' · ')
-        )
+      : entry.actionType === 'record_transactions'
+        ? proposedTransactionsFor(entry).map((tx) =>
+            [tx.txDate, tx.description, tx.source, formatRp(tx.amount)].join(' · ')
+          )
+        : adjustments(entry).map((r) =>
+            [
+              r.transactionId ??
+                ('bankReference' in r ? r.bankReference : undefined) ??
+                'Tanpa catatan kasir',
+              r.status === 'matched'
+                ? 'Cocok'
+                : isPendingSettlementRow(r)
+                  ? 'Tertunda (PENDING)'
+                  : 'Selisih',
+              r.amount === undefined ? '' : 'Rp' + r.amount.toLocaleString('id-ID')
+            ].join(' · ')
+          )
   return { ...entry, lines }
 }
 
@@ -562,6 +570,22 @@ export async function decide(
           const folder = join(app.getPath('documents'), 'Astrolabe')
           const today = new Date().toISOString().slice(0, 10)
 
+          if (entry.actionType === 'record_transactions') {
+            const entries = proposedTransactionsFor(entry)
+            let net = 0
+            for (const tx of entries) {
+              repo.upsertTransaction({
+                txDate: tx.txDate,
+                description: tx.description,
+                source: tx.source,
+                amount: tx.amount,
+                status: tx.status,
+                note: tx.note ?? 'Disetujui pemilik (' + id + ')'
+              })
+              net += tx.amount
+            }
+            summary = `${entries.length} transaksi dicatat ke buku kas lokal (Netto ${formatRp(net)})`
+          }
           if (entry.actionType === 'purchase_order') {
             summary = approveOrders(entry, quantities)
             for (const poDoc of purchaseOrderPdfs) {

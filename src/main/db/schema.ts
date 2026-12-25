@@ -73,7 +73,7 @@ export function runMigrations(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
       title TEXT NOT NULL,
-      action_type TEXT NOT NULL CHECK (action_type IN ('reconciliation', 'purchase_order', 'export_pdf')),
+      action_type TEXT NOT NULL CHECK (action_type IN ('reconciliation', 'purchase_order', 'export_pdf', 'record_transactions')),
       payload_json TEXT NOT NULL,
       summary TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('pending_approval', 'approved', 'revision_requested', 'rejected')),
@@ -114,5 +114,36 @@ export function runMigrations(db: Database.Database): void {
     .all() as Array<{ name: string }>
   if (!profileColumns.some((col) => col.name === 'avatar_data_url')) {
     db.exec('ALTER TABLE business_profile ADD COLUMN avatar_data_url TEXT;')
+  }
+
+  const approvalTable = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'approval_queue'")
+    .get() as { sql?: string } | undefined
+  if (approvalTable?.sql && !approvalTable.sql.includes("'record_transactions'")) {
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      BEGIN;
+      CREATE TABLE approval_queue_new (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        action_type TEXT NOT NULL CHECK (action_type IN ('reconciliation', 'purchase_order', 'export_pdf', 'record_transactions')),
+        payload_json TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending_approval', 'approved', 'revision_requested', 'rejected')),
+        revision_note TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        resolved_at TEXT
+      );
+      INSERT INTO approval_queue_new
+        (id, task_id, title, action_type, payload_json, summary, status, revision_note, created_at, resolved_at)
+      SELECT id, task_id, title, action_type, payload_json, summary, status, revision_note, created_at, resolved_at
+      FROM approval_queue;
+      DROP TABLE approval_queue;
+      ALTER TABLE approval_queue_new RENAME TO approval_queue;
+      CREATE INDEX IF NOT EXISTS idx_approval_status ON approval_queue (status);
+      COMMIT;
+      PRAGMA foreign_keys = ON;
+    `)
   }
 }

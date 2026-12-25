@@ -8,8 +8,7 @@ import {
   listPurchaseOrders,
   listTransactions,
   upsertInventoryItem,
-  upsertSupplier,
-  upsertTransaction
+  upsertSupplier
 } from '../db/repository'
 import type { ApprovalActionType } from '@shared/db'
 import { reconcile, reconciliation } from './reconcile'
@@ -39,6 +38,14 @@ export const order = z.strictObject({
   poNumber: text,
   items: z.array(item).min(1),
   totalAmount: money
+})
+export const transactionEntry = z.strictObject({
+  txDate: text,
+  description: text,
+  source: text,
+  amount: z.int(),
+  status: z.enum(['matched', 'discrepancy']),
+  note: z.string().nullable().optional()
 })
 const stock = z.strictObject({
   id: text,
@@ -240,22 +247,23 @@ function runRecordTransactions(args: {
 }) {
   const start = performance.now()
   const today = new Date().toISOString().slice(0, 10)
-  const recorded = args.entries.map((entry) =>
-    upsertTransaction({
+  const entries = z.array(transactionEntry).min(1).parse(
+    args.entries.map((entry) => ({
       txDate: entry.txDate?.trim() || today,
-      description: entry.description,
-      source: entry.source,
+      description: entry.description.trim(),
+      source: entry.source.trim(),
       amount: Math.round(entry.amount),
       status: entry.status ?? 'matched',
-      note: entry.note ?? null
-    })
+      note: entry.note?.trim() || null
+    }))
   )
-  const report = salesSummary()
-  return result(start, `${recorded.length} transaksi dicatat ke buku kas lokal`, {
-    recordedCount: recorded.length,
-    entries: recorded,
-    report
-  })
+  const totalIn = entries.filter((e) => e.amount > 0).reduce((s, e) => s + e.amount, 0)
+  const totalOut = entries.filter((e) => e.amount < 0).reduce((s, e) => s - e.amount, 0)
+  const summaryParts = [`${entries.length} transaksi menunggu persetujuan`]
+  if (totalIn > 0) summaryParts.push(`masuk Rp${totalIn.toLocaleString('id-ID')}`)
+  if (totalOut > 0) summaryParts.push(`keluar Rp${totalOut.toLocaleString('id-ID')}`)
+  const summary = summaryParts.join(' · ')
+  return propose(start, 'record_transactions', 'Catat Transaksi Kas', summary, { entries })
 }
 
 function runDraftPurchaseOrder(args: {
@@ -444,7 +452,7 @@ export const LOCAL_TOOL_SCHEMAS = [
     function: {
       name: 'record_transactions',
       description:
-        'Catat transaksi pemasukan (nilai amount positif) atau pengeluaran (nilai amount negatif) ke buku kas SQLite lokal.',
+        'Ajukan pencatatan transaksi pemasukan (amount positif) atau pengeluaran (amount negatif) ke antrean persetujuan pemilik (HITL) sebelum ditulis ke buku kas SQLite lokal. Jangan langsung memanggil export_document_pdf laba rugi sebelum pemilik menyetujui pencatatan transaksi ini.',
       parameters: {
         type: 'object',
         properties: {
