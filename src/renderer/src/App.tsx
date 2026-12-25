@@ -36,6 +36,7 @@ import { HomeWelcome } from './components/HomeWelcome'
 import { InventoryPage } from './components/InventoryPage'
 import { LocalInfoModal } from './components/LocalInfoModal'
 import { OnboardingWizard } from './components/OnboardingWizard'
+import { QuickWorkflowChips } from './components/QuickWorkflowChips'
 import { SettingsPage } from './components/SettingsPage'
 import { TaskThreadView } from './components/TaskThreadView'
 import { TwoTierComposer } from './components/TwoTierComposer'
@@ -1260,6 +1261,13 @@ export default function App() {
               onSubmit={handleSubmitPrompt}
               busy={agentBusy}
               workspaceName={workspaceName}
+            />
+            <QuickWorkflowChips
+              disabled={agentBusy}
+              onSelectPrompt={(nextPrompt) => {
+                setPrompt(nextPrompt)
+                requestAnimationFrame(() => composerRef.current?.focus())
+              }}
             />
           </div>
         )}
