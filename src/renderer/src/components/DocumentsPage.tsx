@@ -102,7 +102,7 @@ export function DocumentsPage({
                 Impor Mutasi CSV / Bank
               </h2>
               <p className="text-[12.5px] leading-relaxed text-ink-secondary mt-0.5">
-                Pilih file mutasi QRIS atau rekening koran (`.csv`) dari komputer untuk langsung
+                Pilih file mutasi QRIS atau rekening koran (.csv) dari komputer untuk langsung
                 dilampirkan ke komposer dan dianalisis agen secara lokal.
               </p>
             </div>

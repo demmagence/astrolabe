@@ -89,9 +89,37 @@ function getStatusBadge(status: ApprovalStatus): {
   }
 }
 
-function extractPoItems(approval: ApprovalQueueRecord): PurchaseOrderItem[] {
+function extractPoOrders(approval: ApprovalQueueRecord): SupplierOrderGroup[] {
   if (approval.orders && approval.orders.length > 0) {
-    return approval.orders.flatMap((order) => order.items)
+    return approval.orders.map((order) => ({
+      supplierName: order.supplierName,
+      poNumber: order.poNumber,
+      items: order.items
+    }))
+  }
+  const rawOrders = approval.payload?.orders
+  if (Array.isArray(rawOrders) && rawOrders.length > 0) {
+    return rawOrders
+      .filter(
+        (order): order is { supplierName?: string; poNumber?: string; items?: PurchaseOrderItem[] } =>
+          typeof order === 'object' && order !== null && Array.isArray((order as { items?: unknown }).items)
+      )
+      .map((order) => ({
+        supplierName:
+          typeof order.supplierName === 'string' && order.supplierName.trim()
+            ? order.supplierName
+            : 'Pemasok Terdaftar',
+        poNumber: typeof order.poNumber === 'string' ? order.poNumber : undefined,
+        items: order.items ?? []
+      }))
+  }
+  return []
+}
+
+function extractPoItems(approval: ApprovalQueueRecord): PurchaseOrderItem[] {
+  const orders = extractPoOrders(approval)
+  if (orders.length > 0) {
+    return orders.flatMap((order) => order.items)
   }
   const rawItems = approval.payload?.items
   if (Array.isArray(rawItems)) {
@@ -152,12 +180,9 @@ export function FloatingArtifactPanel({
   const supplierGroups = useMemo<SupplierOrderGroup[]>(() => {
     if (!approval || approval.actionType !== 'purchase_order') return []
 
-    if (approval.orders && approval.orders.length > 0) {
-      return approval.orders.map((order) => ({
-        supplierName: order.supplierName,
-        poNumber: order.poNumber,
-        items: order.items
-      }))
+    const directOrders = extractPoOrders(approval)
+    if (directOrders.length > 0) {
+      return directOrders
     }
 
     const inventoryBySku = new Map(inventory.map((item) => [item.id, item]))
