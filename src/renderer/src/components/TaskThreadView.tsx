@@ -213,6 +213,11 @@ export function TaskThreadView({
                             {file.name}
                           </span>
                           <span className="text-ink-muted">{file.sizeLabel}</span>
+                          {file.truncated && (
+                            <span className="text-[10.5px] font-medium text-brass">
+                              · Terpotong (&gt;16 KB)
+                            </span>
+                          )}
                         </span>
                       ))}
                     </div>

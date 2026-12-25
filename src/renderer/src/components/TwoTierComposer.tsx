@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react'
 import {
+  AlertTriangle,
   ArrowUp,
   Check,
   ChevronDown,
@@ -135,25 +136,58 @@ export function TwoTierComposer({
       {/* Tier 1: Inner input box — flush with top/left/right edges */}
       <div className="-m-[1px] mb-0 rounded-[20px] bg-composer-inner border border-composer-border px-4 pt-3.5 pb-2.5 flex flex-col gap-3 focus-within:border-brass/50 transition-colors">
         {attachments.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {attachments.map((file) => (
-              <span
-                key={file.id}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-active border border-hairline text-[11.5px] text-ink-secondary"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-teal-light shrink-0" />
-                <span className="truncate max-w-[180px] text-ink-primary">{file.name}</span>
-                <span className="text-ink-muted">{file.sizeLabel}</span>
-                <button
-                  type="button"
-                  onClick={() => onRemoveAttachment(file.id)}
-                  aria-label={`Hapus lampiran ${file.name}`}
-                  className="text-ink-muted hover:text-ink-primary transition-colors"
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {attachments.map((file) => (
+                <span
+                  key={file.id}
+                  title={
+                    file.truncated
+                      ? 'File melebihi batas 16 KB dan dipotong pada batas baris terakhir agar format CSV tetap valid.'
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-active border text-[11.5px] text-ink-secondary ${
+                    file.truncated ? 'border-brass/40' : 'border-hairline'
+                  }`}
                 >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-            ))}
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-teal-light shrink-0" />
+                  <span className="truncate max-w-[180px] text-ink-primary">{file.name}</span>
+                  <span className="text-ink-muted">{file.sizeLabel}</span>
+                  {file.truncated && (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-brass">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>Terpotong</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onRemoveAttachment(file.id)}
+                    aria-label={`Hapus lampiran ${file.name}`}
+                    className="text-ink-muted hover:text-ink-primary transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            {(() => {
+              const truncatedFiles = attachments.filter((file) => file.truncated)
+              if (truncatedFiles.length === 0) return null
+              const warningText =
+                truncatedFiles.length === 1
+                  ? `File "${truncatedFiles[0].name}" melebihi batas 16 KB. Baris akhir dipotong rapi pada batas baris agar format CSV tetap valid.`
+                  : `${truncatedFiles.length} file CSV melebihi batas 16 KB. Baris akhir dipotong rapi pada batas baris agar format CSV tetap valid.`
+              return (
+                <div
+                  role="status"
+                  className="inline-flex items-start gap-2 rounded-lg bg-brass/10 border border-brass/30 px-2.5 py-1.5 text-[11.5px] leading-snug text-brass"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{warningText}</span>
+                </div>
+              )
+            })()}
           </div>
         )}
 

@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, stat
 import { basename, isAbsolute, join, relative, resolve } from 'path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
+import { MAX_CSV_CHARS, truncateCsvAtLineBoundary } from '@shared/csv'
 import {
   IPC_CHANNELS,
   type AstrolabeAppInfo,
@@ -154,13 +155,15 @@ function registerIpcHandlers(): void {
         : bytes < 1024 * 1024
           ? `${Math.max(1, Math.round(bytes / 1024))} KB`
           : `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-    const content = readFileSync(filePath, 'utf8').slice(0, 16000)
+    const rawContent = readFileSync(filePath, 'utf8')
+    const { content, truncated } = truncateCsvAtLineBoundary(rawContent, MAX_CSV_CHARS)
 
     return {
       name: basename(filePath),
       path: filePath,
       sizeLabel,
-      content
+      content,
+      truncated
     }
   })
 

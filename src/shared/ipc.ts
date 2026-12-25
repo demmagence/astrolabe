@@ -144,6 +144,7 @@ export interface PickedCsvFile {
   path: string
   sizeLabel: string
   content: string
+  truncated?: boolean
 }
 
 export interface OpenFileResult {
