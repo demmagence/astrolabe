@@ -17,11 +17,9 @@
     "rebuild": "electron-rebuild -f -w better-sqlite3"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.15.0",
     "@electron-toolkit/utils": "^3.0.0",
     "@fontsource-variable/newsreader": "^5.1.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.1.1",
-    "@modelcontextprotocol/sdk": "1.32.2",
     "better-sqlite3": "^13.2.0",
     "csv-parse": "^7.0.3",
     "lucide-react": "^0.460.0",
