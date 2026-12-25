@@ -295,7 +295,12 @@ function runDraftPurchaseOrder(args: {
     groups.set(sku.supplierId, po)
   }
   if (!groups.size) throw new Error('Tidak ada stok menipis untuk dipesan.')
-  const orders = z.array(order).parse([...groups.values()])
+  const orders = z.array(order).parse(
+    [...groups.values()].map((po) => ({
+      ...po,
+      totalAmount: Math.round(po.totalAmount)
+    }))
+  )
   return propose(
     start,
     'purchase_order',

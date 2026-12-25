@@ -412,16 +412,20 @@ function writePdfFile(folder: string, preferredName: string, pdf: Buffer): strin
   }
 }
 
+function computePoTotal(items: Array<{ qty: number; unitPrice: number }>) {
+  return z
+    .int()
+    .nonnegative()
+    .parse(Math.round(items.reduce((n, i) => n + i.qty * i.unitPrice, 0)))
+}
+
 function approveOrders(entry: ApprovalQueueRecord, quantities: Record<string, number>) {
   const orders = ordersFor(entry)
   for (const po of orders) {
     for (const item of po.items) {
       if (Object.hasOwn(quantities, item.skuId)) item.qty = quantities[item.skuId]
     }
-    po.totalAmount = z
-      .int()
-      .nonnegative()
-      .parse(po.items.reduce((n, i) => n + i.qty * i.unitPrice, 0))
+    po.totalAmount = computePoTotal(po.items)
     if (entry.payload.poId) {
       const info = getDatabase()
         .prepare(
@@ -454,7 +458,7 @@ export async function decide(
   const revision =
     decision === 'revision_requested' ? z.string().trim().min(1).max(2000).parse(note) : null
   const quantities =
-    decision === 'approved' ? z.record(z.string(), z.int().positive()).parse(edits) : {}
+    decision === 'approved' ? z.record(z.string(), z.number().positive()).parse(edits) : {}
   const entry = repo.listApprovals('pending_approval').find((row) => row.id === id)
   if (!entry) throw new Error('Proposal sudah diproses atau tidak ditemukan.')
   const draft =
@@ -512,10 +516,7 @@ export async function decide(
         ...item,
         qty: Object.hasOwn(quantities, item.skuId) ? quantities[item.skuId] : item.qty
       }))
-      const adjustedTotal = z
-        .int()
-        .nonnegative()
-        .parse(adjustedItems.reduce((n, i) => n + i.qty * i.unitPrice, 0))
+      const adjustedTotal = computePoTotal(adjustedItems)
       const poDraft = document.parse({
         type: 'purchase_order',
         poId: String(entry.payload.poId ?? po.poNumber),
