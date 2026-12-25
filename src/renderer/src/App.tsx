@@ -1270,7 +1270,7 @@ export default function App() {
         approval={activeApproval}
         transactions={transactions}
         inventory={inventory}
-        mode={mode}
+        mode={activeSession?.mode ?? mode}
         resolving={resolvingApproval}
         onClose={() => setArtifactPanelOpen(false)}
         onResolve={handleResolveApproval}
