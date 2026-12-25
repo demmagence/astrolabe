@@ -11,6 +11,7 @@ export function clearWorkspaceData(db: Database.Database): void {
       DELETE FROM documents;
       DELETE FROM suppliers;
       DELETE FROM business_profile;
+      DELETE FROM approval_settings;
     `)
   })
   tx()

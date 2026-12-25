@@ -117,9 +117,12 @@ export function SettingsPage({
       setConfirmDialog(null)
     } catch (err) {
       setConfirmDialog(null)
-      setResetError(
+      const rawMsg =
         err instanceof Error && err.message ? err.message : 'Gagal mereset data aplikasi.'
-      )
+      const cleanMsg = rawMsg
+        .replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, '')
+        .trim()
+      setResetError(cleanMsg || 'Gagal mereset data aplikasi.')
     } finally {
       setResetting(false)
     }
