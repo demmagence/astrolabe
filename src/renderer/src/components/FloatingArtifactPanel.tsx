@@ -152,6 +152,14 @@ export function FloatingArtifactPanel({
   const supplierGroups = useMemo<SupplierOrderGroup[]>(() => {
     if (!approval || approval.actionType !== 'purchase_order') return []
 
+    if (approval.orders && approval.orders.length > 0) {
+      return approval.orders.map((order) => ({
+        supplierName: order.supplierName,
+        poNumber: order.poNumber,
+        items: order.items
+      }))
+    }
+
     const inventoryBySku = new Map(inventory.map((item) => [item.id, item]))
     const poNumber =
       typeof approval.payload?.poNumber === 'string' ? approval.payload.poNumber : undefined
@@ -457,7 +465,7 @@ export function FloatingArtifactPanel({
             <div className="flex flex-col gap-3">
               {supplierGroups.map((group) => (
                 <div
-                  key={group.supplierName}
+                  key={group.poNumber ? `${group.supplierName}-${group.poNumber}` : group.supplierName}
                   className="rounded-xl bg-composer-inner border border-composer-border p-3.5 flex flex-col gap-3"
                 >
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-hairline">
